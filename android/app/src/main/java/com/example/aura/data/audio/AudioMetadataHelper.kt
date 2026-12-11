@@ -23,6 +23,7 @@ data class AudioTechnicalDetails(
     val genre: String? = null,
     val year: Int? = null,
     val trackNumber: Int? = null,
+    val composer: String? = null,
     val mimeType: String? = null,
     val embeddedArtworkBytes: ByteArray? = null,
     val trackGainDb: Float? = null,
@@ -50,6 +51,7 @@ object AudioMetadataHelper {
         var genre: String? = null
         var year: Int? = null
         var trackNumber: Int? = null
+        var composer: String? = null
         var artworkBytes: ByteArray? = null
 
         val retriever = MediaMetadataRetriever()
@@ -89,6 +91,7 @@ object AudioMetadataHelper {
                 albumArtist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)
                 album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
                 genre = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)
+                composer = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_COMPOSER)
 
                 retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR)?.toIntOrNull()?.let {
                     year = it
@@ -232,6 +235,7 @@ object AudioMetadataHelper {
             genre = genre,
             year = year,
             trackNumber = trackNumber,
+            composer = composer,
             mimeType = mimeType,
             embeddedArtworkBytes = artworkBytes,
             trackGainDb = trackGainDb,

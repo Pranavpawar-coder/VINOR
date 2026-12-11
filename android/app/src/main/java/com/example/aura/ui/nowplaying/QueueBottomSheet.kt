@@ -1,6 +1,7 @@
 package com.example.aura.ui.nowplaying
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,11 +21,12 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
@@ -36,28 +38,30 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.aura.domain.model.QueueState
 import com.example.aura.domain.model.RepeatMode
 import com.example.aura.domain.model.Song
-import com.example.aura.theme.AuraOnSurface
-import com.example.aura.theme.AuraOnSurfaceVariant
-import com.example.aura.theme.AuraOutline
-import com.example.aura.theme.AuraOutlineVariant
-import com.example.aura.theme.AuraPrimary
-import com.example.aura.theme.AuraPrimaryAccent
-import com.example.aura.theme.AuraSurfaceContainer
-import com.example.aura.theme.AuraSurfaceContainerHigh
-import com.example.aura.theme.AuraSurfaceContainerHighest
+import com.example.aura.theme.AuraGlassBorderDefault
+import com.example.aura.theme.AuraGlassSurfaceDefault
+import com.example.aura.theme.AuraSurfaceBlack
+import com.example.aura.theme.AuraTextPrimary
+import com.example.aura.theme.AuraTextSecondary
+import com.example.aura.theme.AuraTextTertiary
+import com.example.aura.theme.LocalAuraAccent
 import com.example.aura.theme.auraPressable
 import com.example.aura.ui.components.AnimatedEqualizerBars
 import com.example.aura.ui.components.AuraFallbackArtwork
@@ -73,24 +77,27 @@ fun QueueBottomSheet(
     onReorderQueue: (fromIndex: Int, toIndex: Int) -> Unit,
     onClearQueue: () -> Unit,
     onToggleShuffle: () -> Unit,
-    onCycleRepeat: () -> Unit
+    onCycleRepeat: () -> Unit,
+    onSaveQueue: (() -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val listState = rememberLazyListState()
+    val currentAccent = LocalAuraAccent.current
+    val context = LocalContext.current
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = com.example.aura.theme.AuraSurfaceBlack,
+        containerColor = AuraSurfaceBlack,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = {
             Box(
                 modifier = Modifier
                     .padding(top = 12.dp, bottom = 8.dp)
-                    .width(40.dp)
+                    .width(38.dp)
                     .height(4.dp)
                     .clip(CircleShape)
-                    .background(AuraOutline.copy(alpha = 0.4f))
+                    .background(Color.White.copy(alpha = 0.25f))
             )
         }
     ) {
@@ -109,62 +116,121 @@ fun QueueBottomSheet(
                 Column {
                     Text(
                         text = "Playing Queue",
-                        color = AuraOnSurface,
+                        color = AuraTextPrimary,
                         fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.4).sp
                     )
                     Text(
-                        text = "${queueState.songs.size} tracks",
-                        color = AuraOnSurfaceVariant,
-                        fontSize = 12.sp
+                        text = "${queueState.songs.size} tracks in queue",
+                        color = currentAccent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     // Shuffle Button
-                    IconButton(onClick = onToggleShuffle, modifier = Modifier.size(36.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(if (queueState.isShuffle) currentAccent.copy(alpha = 0.18f) else AuraGlassSurfaceDefault)
+                            .border(1.dp, if (queueState.isShuffle) currentAccent.copy(alpha = 0.40f) else AuraGlassBorderDefault, CircleShape)
+                            .clickable(onClick = onToggleShuffle),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Icon(
                             imageVector = Icons.Default.Shuffle,
                             contentDescription = "Shuffle",
-                            tint = if (queueState.isShuffle) AuraPrimary else AuraOutline,
-                            modifier = Modifier.size(20.dp)
+                            tint = if (queueState.isShuffle) currentAccent else AuraTextSecondary,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
 
                     // Repeat Button
-                    IconButton(onClick = onCycleRepeat, modifier = Modifier.size(36.dp)) {
+                    val isRepeatActive = queueState.repeatMode != RepeatMode.OFF
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(if (isRepeatActive) currentAccent.copy(alpha = 0.18f) else AuraGlassSurfaceDefault)
+                            .border(1.dp, if (isRepeatActive) currentAccent.copy(alpha = 0.40f) else AuraGlassBorderDefault, CircleShape)
+                            .clickable(onClick = onCycleRepeat),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Icon(
                             imageVector = if (queueState.repeatMode == RepeatMode.ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
                             contentDescription = "Repeat",
-                            tint = if (queueState.repeatMode != RepeatMode.OFF) AuraPrimary else AuraOutline,
-                            modifier = Modifier.size(20.dp)
+                            tint = if (isRepeatActive) currentAccent else AuraTextSecondary,
+                            modifier = Modifier.size(18.dp)
                         )
+                    }
+
+                    // Save Queue as Playlist Button
+                    if (onSaveQueue != null && queueState.songs.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(AuraGlassSurfaceDefault)
+                                .border(1.dp, AuraGlassBorderDefault, CircleShape)
+                                .clickable(onClick = onSaveQueue),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                                contentDescription = "Save Queue as Playlist",
+                                tint = currentAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
 
                     // Clear Queue Button
-                    IconButton(onClick = onClearQueue, modifier = Modifier.size(36.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(AuraGlassSurfaceDefault)
+                            .border(1.dp, AuraGlassBorderDefault, CircleShape)
+                            .clickable(onClick = onClearQueue),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Icon(
                             imageVector = Icons.Default.DeleteOutline,
                             contentDescription = "Clear Queue",
-                            tint = AuraOutline,
-                            modifier = Modifier.size(20.dp)
+                            tint = AuraTextTertiary,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
 
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) {
+                    // Close Button
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(AuraGlassSurfaceDefault)
+                            .border(1.dp, AuraGlassBorderDefault, CircleShape)
+                            .clickable(onClick = onDismiss),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Close",
-                            tint = AuraOutline,
-                            modifier = Modifier.size(20.dp)
+                            tint = AuraTextSecondary,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
             }
 
             Spacer(modifier = Modifier.height(12.dp))
-            HorizontalDivider(color = AuraOutlineVariant.copy(alpha = 0.4f))
-            Spacer(modifier = Modifier.height(8.dp))
+            HorizontalDivider(color = AuraGlassBorderDefault)
+            Spacer(modifier = Modifier.height(10.dp))
 
             // Queue List
             if (queueState.songs.isEmpty()) {
@@ -174,11 +240,36 @@ fun QueueBottomSheet(
                         .padding(bottom = 60.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "Queue is empty",
-                        color = AuraOnSurfaceVariant,
-                        fontSize = 15.sp
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clip(CircleShape)
+                                .background(AuraGlassSurfaceDefault)
+                                .border(1.dp, AuraGlassBorderDefault, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.MusicNote,
+                                contentDescription = null,
+                                tint = AuraTextTertiary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "Queue is empty",
+                            color = AuraTextSecondary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Play songs or albums to add them to your queue",
+                            color = AuraTextTertiary,
+                            fontSize = 12.sp
+                        )
+                    }
                 }
             } else {
                 LazyColumn(
@@ -195,12 +286,17 @@ fun QueueBottomSheet(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(14.dp))
                                 .background(
-                                    if (isCurrent) AuraSurfaceContainerHighest else Color.Transparent
+                                    if (isCurrent) currentAccent.copy(alpha = 0.14f) else AuraGlassSurfaceDefault
                                 )
-                                .auraPressable(pressedScale = 0.97f) { onSongClick(song) }
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                .border(
+                                    1.dp,
+                                    if (isCurrent) currentAccent.copy(alpha = 0.38f) else AuraGlassBorderDefault,
+                                    RoundedCornerShape(14.dp)
+                                )
+                                .auraPressable(pressedScale = 0.98f) { onSongClick(song) }
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             // Current Equalizer / Index Indicator
@@ -213,24 +309,33 @@ fun QueueBottomSheet(
                                 } else {
                                     Text(
                                         text = "${index + 1}",
-                                        color = AuraOutline,
+                                        color = AuraTextTertiary,
                                         fontSize = 12.sp,
+                                        fontFamily = FontFamily.Monospace,
                                         fontWeight = FontWeight.Medium
                                     )
                                 }
                             }
 
-                            // Artwork
+                            // Artwork Thumbnail
                             Box(
                                 modifier = Modifier
-                                    .size(44.dp)
+                                    .size(42.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(AuraSurfaceContainerHigh),
+                                    .background(AuraSurfaceBlack)
+                                    .border(1.dp, AuraGlassBorderDefault, RoundedCornerShape(10.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (song.artworkUri != null) {
+                                    val req = remember(song.artworkUri) {
+                                        ImageRequest.Builder(context)
+                                            .data(song.artworkUri)
+                                            .size(132, 132)
+                                            .crossfade(false)
+                                            .build()
+                                    }
                                     AsyncImage(
-                                        model = song.artworkUri,
+                                        model = req,
                                         contentDescription = song.title,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize()
@@ -239,7 +344,7 @@ fun QueueBottomSheet(
                                     AuraFallbackArtwork(
                                         modifier = Modifier.fillMaxSize(),
                                         cornerRadius = 10.dp,
-                                        iconSize = 22.dp
+                                        iconSize = 20.dp
                                     )
                                 }
                             }
@@ -250,15 +355,15 @@ fun QueueBottomSheet(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = song.title,
-                                    color = if (isCurrent) AuraPrimary else AuraOnSurface,
+                                    color = if (isCurrent) currentAccent else AuraTextPrimary,
                                     fontSize = 14.sp,
-                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = "${song.artist} • ${song.formattedDuration}",
-                                    color = AuraOnSurfaceVariant,
+                                    color = AuraTextSecondary,
                                     fontSize = 12.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -269,13 +374,13 @@ fun QueueBottomSheet(
                             if (index > 0) {
                                 IconButton(
                                     onClick = { onReorderQueue(index, index - 1) },
-                                    modifier = Modifier.size(30.dp)
+                                    modifier = Modifier.size(28.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.KeyboardArrowUp,
                                         contentDescription = "Move Up",
-                                        tint = AuraOutline,
-                                        modifier = Modifier.size(18.dp)
+                                        tint = AuraTextTertiary,
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 }
                             }
@@ -283,13 +388,13 @@ fun QueueBottomSheet(
                             if (index < queueState.songs.size - 1) {
                                 IconButton(
                                     onClick = { onReorderQueue(index, index + 1) },
-                                    modifier = Modifier.size(30.dp)
+                                    modifier = Modifier.size(28.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.KeyboardArrowDown,
                                         contentDescription = "Move Down",
-                                        tint = AuraOutline,
-                                        modifier = Modifier.size(18.dp)
+                                        tint = AuraTextTertiary,
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 }
                             }
@@ -297,13 +402,13 @@ fun QueueBottomSheet(
                             // Remove from queue button
                             IconButton(
                                 onClick = { onRemoveFromQueue(index) },
-                                modifier = Modifier.size(30.dp)
+                                modifier = Modifier.size(28.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
                                     contentDescription = "Remove",
-                                    tint = AuraOutline,
-                                    modifier = Modifier.size(16.dp)
+                                    tint = AuraTextTertiary,
+                                    modifier = Modifier.size(15.dp)
                                 )
                             }
                         }

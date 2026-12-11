@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.util.LruCache
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.ColorUtils
@@ -11,7 +12,6 @@ import androidx.palette.graphics.Palette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.InputStream
-import java.util.concurrent.ConcurrentHashMap
 
 data class ArtworkPalette(
     val primary: Color = Color(0xFF7C5CFC),
@@ -27,35 +27,63 @@ data class ArtworkPalette(
 
 object ArtworkColorExtractor {
 
-    private val cache = ConcurrentHashMap<String, ArtworkPalette>()
+    // Bounded LRU cache (64 entries) to prevent unbounded memory growth on long sessions
+    private val cache = LruCache<String, ArtworkPalette>(64)
+    private val defaultPalette = ArtworkPalette()
+
+    private fun openStream(context: Context, artworkUri: String): InputStream? {
+        val uri = Uri.parse(artworkUri)
+        return if (uri.scheme == "file") {
+            java.io.File(uri.path ?: "").inputStream()
+        } else {
+            context.contentResolver.openInputStream(uri)
+        }
+    }
 
     suspend fun extractColors(context: Context, artworkUri: String?): ArtworkPalette = withContext(Dispatchers.IO) {
         if (artworkUri.isNullOrBlank()) {
-            return@withContext ArtworkPalette()
+            return@withContext defaultPalette
         }
 
-        cache[artworkUri]?.let { return@withContext it }
+        synchronized(cache) {
+            cache.get(artworkUri)?.let { return@withContext it }
+        }
 
         var bitmap: Bitmap? = null
-        var inputStream: InputStream? = null
         try {
-            val uri = Uri.parse(artworkUri)
-            inputStream = if (uri.scheme == "file") {
-                java.io.File(uri.path ?: "").inputStream()
-            } else {
-                context.contentResolver.openInputStream(uri)
+            // First pass: decode bounds only (zero pixel allocation)
+            val boundsOptions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            openStream(context, artworkUri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, boundsOptions)
             }
 
-            // Downsample bitmap for fast, performant palette generation
-            val options = BitmapFactory.Options().apply {
-                inSampleSize = 4
-                inPreferredConfig = Bitmap.Config.RGB_565
+            val origWidth = boundsOptions.outWidth
+            val origHeight = boundsOptions.outHeight
+            if (origWidth <= 0 || origHeight <= 0) {
+                return@withContext defaultPalette
             }
-            bitmap = BitmapFactory.decodeStream(inputStream, null, options)
+
+            // Downsample directly to target ~96x96 px (optimal for Palette extraction on Helio G85)
+            val targetSize = 96
+            var sampleSize = 1
+            while ((origWidth / (sampleSize * 2)) >= targetSize && (origHeight / (sampleSize * 2)) >= targetSize) {
+                sampleSize *= 2
+            }
+
+            val decodeOptions = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.RGB_565
+                inDither = false
+            }
+
+            bitmap = openStream(context, artworkUri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOptions)
+            }
 
             if (bitmap != null) {
                 val palette = Palette.from(bitmap)
-                    .maximumColorCount(16)
+                    .resizeBitmapArea(96 * 96)
+                    .maximumColorCount(12)
                     .generate()
 
                 val vibrant = palette.vibrantSwatch
@@ -111,18 +139,17 @@ object ArtworkColorExtractor {
                     gradientEnd = Color(0xFF050505)
                 )
 
-                cache[artworkUri] = result
+                synchronized(cache) {
+                    cache.put(artworkUri, result)
+                }
                 return@withContext result
             }
         } catch (_: Exception) {
             // Graceful fallback to default palette
         } finally {
-            try {
-                inputStream?.close()
-            } catch (_: Exception) {}
             bitmap?.recycle()
         }
 
-        ArtworkPalette()
+        defaultPalette
     }
 }

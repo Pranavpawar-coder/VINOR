@@ -38,6 +38,7 @@ class PlayerViewModel(
 ) : ViewModel() {
 
     val playbackState: StateFlow<PlaybackState> = playerManager.playbackState
+    val playbackPositionMs: StateFlow<Long> = playerManager.playbackPositionMs
     val queueState: StateFlow<QueueState> = playerManager.queueState
     val audioEffectsState: StateFlow<AudioEffectsState> = playerManager.audioEffectsState
     val visualizerData: StateFlow<FloatArray> = playerManager.visualizerData
@@ -51,6 +52,17 @@ class PlayerViewModel(
 
     private val _isAudioEffectsOpen = MutableStateFlow(false)
     val isAudioEffectsOpen: StateFlow<Boolean> = _isAudioEffectsOpen.asStateFlow()
+
+    private val _requestedTab = MutableStateFlow<String?>(null)
+    val requestedTab: StateFlow<String?> = _requestedTab.asStateFlow()
+
+    fun navigateToTab(tab: String) {
+        _requestedTab.value = tab
+    }
+
+    fun clearRequestedTab() {
+        _requestedTab.value = null
+    }
 
     val playerState: StateFlow<PlayerState> = combine(
         playerManager.playbackState,
@@ -152,6 +164,10 @@ class PlayerViewModel(
 
     fun toggleAudioEffects() {
         _isAudioEffectsOpen.value = !_isAudioEffectsOpen.value
+    }
+
+    fun setVisualizerActive(active: Boolean) {
+        playerManager.setVisualizerActive(active)
     }
 
     fun loadLyrics(song: Song) {
@@ -281,6 +297,7 @@ class PlayerViewModel(
     fun setLoudness(settings: LoudnessSettings) = playerManager.setLoudness(settings)
     fun setReplayGain(settings: ReplayGainSettings) = playerManager.setReplayGain(settings)
     fun setPlaybackSettings(settings: PlaybackSettings) = playerManager.setPlaybackSettings(settings)
+    fun setPlaybackSpeed(speed: Float) = playerManager.setPlaybackSpeed(speed)
 
     fun setSpatial4DSettings(settings: Spatial4DSettings) = playerManager.setSpatial4DSettings(settings)
     fun setSpatial4DPreset(preset: SpatialPreset) = playerManager.setSpatial4DPreset(preset)

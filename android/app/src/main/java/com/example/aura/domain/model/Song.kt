@@ -24,7 +24,13 @@ data class Song(
     val channelCount: Int = 2,
     val isLossless: Boolean = false,
     val isFavorite: Boolean = false,
-    val rating: Int = 0
+    val rating: Int = 0,
+    val composer: String? = null,
+    val discNumber: Int? = null,
+    val startOffsetMs: Long = 0L,
+    val endOffsetMs: Long? = null,
+    val isCueTrack: Boolean = false,
+    val isDatabaseOnlyMetadata: Boolean = false
 ) {
     val formattedDuration: String
         get() {
@@ -163,6 +169,12 @@ data class PlaybackState(
     val formattedCurrentPosition: String
         get() {
             val totalSec = currentPositionMs / 1000
+            return "%d:%02d".format(totalSec / 60, totalSec % 60)
+        }
+
+    val formattedDuration: String
+        get() {
+            val totalSec = durationMs / 1000
             return "%d:%02d".format(totalSec / 60, totalSec % 60)
         }
 

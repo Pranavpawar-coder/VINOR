@@ -86,9 +86,9 @@ fun AuraSplashScreen(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color(0xFF090C13),
-                        AuraSurface,
-                        Color(0xFF120F1D)
+                        Color(0xFF090909),
+                        Color(0xFF121212),
+                        Color(0xFF191416)
                     )
                 )
             ),
@@ -101,7 +101,7 @@ fun AuraSplashScreen(
                 .alpha(alphaAnim.value)
                 .scale(scaleAnim.value)
         ) {
-            // Emblem container with ambient aura glow and subtle audio ripple waves
+            // Emblem container with ambient crimson vinyl glow and concentric ripples
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.size(220.dp)
@@ -109,13 +109,13 @@ fun AuraSplashScreen(
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val centerPt = this.center
 
-                    // Multi-stop radiant aura glow matching the new logo's cyan/violet/magenta gradient
+                    // Multi-stop radiant crimson aura glow
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                Color(0xFF7C4DFF).copy(alpha = 0.32f * glowAlpha),
-                                Color(0xFFE91E63).copy(alpha = 0.18f * glowAlpha),
-                                Color(0xFF1565C0).copy(alpha = 0.10f * glowAlpha),
+                                Color(0xFFA52B3A).copy(alpha = 0.35f * glowAlpha),
+                                Color(0xFF8B1E2D).copy(alpha = 0.20f * glowAlpha),
+                                Color(0xFF191416).copy(alpha = 0.12f * glowAlpha),
                                 Color.Transparent
                             ),
                             center = centerPt,
@@ -124,38 +124,38 @@ fun AuraSplashScreen(
                         radius = size.minDimension / 1.7f * wavePulse
                     )
 
-                    // Resonating soundwave rings echoing the logo's audio pulse arcs
+                    // Concentric vinyl groove ripples
                     drawCircle(
-                        color = Color(0xFFB388FF).copy(alpha = (0.24f * (1.2f - wavePulse)).coerceIn(0.04f, 0.25f)),
+                        color = Color(0xFFD5D0D0).copy(alpha = (0.20f * (1.2f - wavePulse)).coerceIn(0.04f, 0.22f)),
                         radius = (size.minDimension / 2.35f) * wavePulse,
-                        style = Stroke(width = 1.5.dp.toPx())
+                        style = Stroke(width = 1.2.dp.toPx())
                     )
                     drawCircle(
-                        color = Color(0xFFFF80AB).copy(alpha = (0.16f * (1.2f - wavePulse)).coerceIn(0.02f, 0.18f)),
+                        color = Color(0xFFA52B3A).copy(alpha = (0.25f * (1.2f - wavePulse)).coerceIn(0.03f, 0.25f)),
                         radius = (size.minDimension / 1.95f) * wavePulse,
-                        style = Stroke(width = 1.2.dp.toPx())
+                        style = Stroke(width = 1.0.dp.toPx())
                     )
                 }
 
-                // New AURA Logo Emblem
+                // VINOR Minimal Vinyl Logo Emblem
                 Image(
-                    painter = painterResource(id = R.drawable.aura_logo),
-                    contentDescription = "AURA Logo",
+                    painter = painterResource(id = R.drawable.vinor_logo),
+                    contentDescription = "VINOR Logo",
                     modifier = Modifier.size(136.dp)
                 )
             }
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // Signature Brand Title with subtle glowing gradient
+            // Signature Brand Title with brushed silver & crimson gradient
             Text(
-                text = "A U R A",
+                text = "V I N O R",
                 style = TextStyle(
                     brush = Brush.horizontalGradient(
                         colors = listOf(
-                            Color(0xFF64B5F6),
-                            Color(0xFFD1C4E9),
-                            Color(0xFFFF80AB)
+                            Color(0xFFF5F1F1),
+                            Color(0xFFD5D0D0),
+                            Color(0xFFA52B3A)
                         )
                     ),
                     fontSize = 32.sp,
@@ -166,23 +166,23 @@ fun AuraSplashScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Subtitle
+            // Subtitle - Official Tagline
             Text(
-                text = "HIGH-FIDELITY MUSIC",
-                color = AuraOnSurfaceVariant.copy(alpha = 0.85f),
+                text = "EVERY NOTE HAS A PLACE.",
+                color = Color(0xFFAAA0A2),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
-                letterSpacing = 3.5.sp
+                letterSpacing = 3.sp
             )
 
             Spacer(modifier = Modifier.height(36.dp))
 
-            // Audio-reactive equalizer bars indicator
+            // Audio-reactive equalizer bars in deep crimson
             SplashEqualizerBars(
                 gradientColors = listOf(
-                    Color(0xFF448AFF),
-                    Color(0xFFB388FF),
-                    Color(0xFFFF4081)
+                    Color(0xFF8B1E2D),
+                    Color(0xFFA52B3A),
+                    Color(0xFFC34A57)
                 )
             )
         }

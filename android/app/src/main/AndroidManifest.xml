@@ -33,19 +33,26 @@
             </intent-filter>
         </activity>
 
-        <!-- Media3 Audio Foreground & Lock-Screen Service -->
+        <!-- Android Auto Application Metadata -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+
+        <!-- Media3 Audio Foreground & Android Auto MediaLibraryService -->
         <service
             android:name=".data.audio.AuraAudioService"
             android:foregroundServiceType="mediaPlayback"
             android:exported="true">
             <intent-filter>
                 <action android:name="androidx.media3.session.MediaSessionService" />
+                <action android:name="androidx.media3.session.MediaLibraryService" />
+                <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
 
-        <!-- AURA Compact 2x2 Widget Provider -->
+        <!-- VINOR Compact 2x2 Widget Provider -->
         <receiver
-            android:name=".widget.AuraSmallWidgetProvider"
+            android:name=".widget.VinorSmallWidgetProvider"
             android:label="@string/widget_name_small"
             android:exported="true">
             <intent-filter>
@@ -57,9 +64,9 @@
                 android:resource="@xml/widget_info_small" />
         </receiver>
 
-        <!-- AURA Standard Player 4x2 Widget Provider -->
+        <!-- VINOR Standard Player 4x2 Widget Provider -->
         <receiver
-            android:name=".widget.AuraMediumWidgetProvider"
+            android:name=".widget.VinorMediumWidgetProvider"
             android:label="@string/widget_name_medium"
             android:exported="true">
             <intent-filter>
@@ -71,9 +78,9 @@
                 android:resource="@xml/widget_info_medium" />
         </receiver>
 
-        <!-- AURA SoundStage 4x3 Widget Provider -->
+        <!-- VINOR SoundStage 4x3 Widget Provider -->
         <receiver
-            android:name=".widget.AuraLargeWidgetProvider"
+            android:name=".widget.VinorLargeWidgetProvider"
             android:label="@string/widget_name_large"
             android:exported="true">
             <intent-filter>
@@ -85,9 +92,9 @@
                 android:resource="@xml/widget_info_large" />
         </receiver>
 
-        <!-- AURA Dynamic Responsive Widget Provider -->
+        <!-- VINOR Dynamic Responsive Widget Provider -->
         <receiver
-            android:name=".widget.AuraResponsiveWidgetProvider"
+            android:name=".widget.VinorResponsiveWidgetProvider"
             android:label="@string/widget_name_responsive"
             android:exported="true">
             <intent-filter>
@@ -99,16 +106,79 @@
                 android:resource="@xml/widget_info_responsive" />
         </receiver>
 
+        <!-- Legacy Providers retained for existing bound instances -->
+        <receiver
+            android:name=".widget.AuraSmallWidgetProvider"
+            android:label="@string/widget_name_small"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_small" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.AuraMediumWidgetProvider"
+            android:label="@string/widget_name_medium"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_medium" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.AuraLargeWidgetProvider"
+            android:label="@string/widget_name_large"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_large" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.AuraResponsiveWidgetProvider"
+            android:label="@string/widget_name_responsive"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_responsive" />
+        </receiver>
+
         <!-- Internal Widget Action Receiver -->
         <receiver
             android:name=".widget.AuraWidgetActionReceiver"
-            android:exported="false">
+            android:exported="true">
             <intent-filter>
                 <action android:name="com.example.aura.widget.ACTION_PLAY_PAUSE" />
                 <action android:name="com.example.aura.widget.ACTION_NEXT" />
                 <action android:name="com.example.aura.widget.ACTION_PREVIOUS" />
+                <action android:name="com.example.aura.widget.ACTION_TOGGLE_SHUFFLE" />
+                <action android:name="com.example.aura.widget.ACTION_CYCLE_REPEAT" />
+                <action android:name="com.example.aura.widget.ACTION_TOGGLE_FAVORITE" />
             </intent-filter>
         </receiver>
+
+        <!-- Android FileProvider for AURA Moments Cinematic Cards sharing -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
     </application>
 

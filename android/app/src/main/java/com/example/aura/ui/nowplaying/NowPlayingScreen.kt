@@ -13,6 +13,7 @@ import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.RepeatMode as AnimRepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -71,15 +72,31 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Waves
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
+import android.widget.Toast
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import com.example.aura.ui.components.deleteSongFromDevice
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -89,6 +106,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -123,6 +142,7 @@ import com.example.aura.theme.ArtworkColorExtractor
 import com.example.aura.theme.ArtworkPalette
 import com.example.aura.theme.AuraDeepBlack
 import com.example.aura.theme.AuraSurfaceBlack
+import com.example.aura.theme.BitChordTypography
 import com.example.aura.theme.AuraMotion
 import com.example.aura.theme.AuraOnPrimary
 import com.example.aura.theme.AuraOnSurface
@@ -138,6 +158,8 @@ import com.example.aura.theme.AuraSurfaceContainerLow
 import com.example.aura.theme.AuraTextPrimary
 import com.example.aura.theme.AuraTextSecondary
 import com.example.aura.theme.AuraTextTertiary
+import com.example.aura.theme.LocalAuraAccent
+import com.example.aura.theme.LocalAuraAppearance
 import com.example.aura.theme.auraPressable
 import com.example.aura.ui.components.AuraAnimatedFavoriteButton
 import com.example.aura.ui.components.AuraCapsulePlayPauseButton
@@ -145,10 +167,20 @@ import com.example.aura.ui.components.AuraFallbackArtwork
 import com.example.aura.ui.components.AuraGlassPillButton
 import com.example.aura.ui.components.AuraProgressBar
 import com.example.aura.ui.components.AuraScrubber
+import com.example.aura.ui.components.AuraVinylDisc
 import com.example.aura.ui.components.AuraVisualizerView
+import com.example.aura.ui.components.ArtworkMeshBackdrop
+import com.example.aura.ui.components.ThinSlider
 import com.example.aura.ui.components.SleepTimerBottomSheet
+import com.example.aura.ui.components.PlaybackSpeedBottomSheet
 import com.example.aura.ui.components.TrackInfoDialog
+import com.example.aura.ui.components.MetadataEditorBottomSheet
+import com.example.aura.ui.components.ManualLyricsDialog
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.text.font.FontFamily
+
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -197,11 +229,33 @@ fun NowPlayingScreen(
     onRefreshLyrics: () -> Unit = {},
     onClearLyricsCache: () -> Unit = {},
     lyricsSettings: com.example.aura.domain.model.settings.LyricsDisplaySettings = com.example.aura.domain.model.settings.LyricsDisplaySettings(),
+    playbackPositionMs: StateFlow<Long>? = null,
+    visualizerDataFlow: StateFlow<FloatArray>? = null,
+    onSetVisualizerActive: (Boolean) -> Unit = {},
+    onSetPlaybackSpeed: (Float) -> Unit = {},
+    onSaveQueue: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val song = playbackState.currentSong ?: return
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+
+    var centerMode by remember { mutableStateOf(CenterDisplayMode.ARTWORK) }
+
+    // Control visualizer processing based on whether visualizer is currently active
+    LaunchedEffect(centerMode) {
+        onSetVisualizerActive(centerMode == CenterDisplayMode.VISUALIZER)
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { onSetVisualizerActive(false) }
+    }
+
+    val activeVisualizerData = if (centerMode == CenterDisplayMode.VISUALIZER && visualizerDataFlow != null) {
+        val data by visualizerDataFlow.collectAsState()
+        data
+    } else {
+        visualizerData
+    }
 
     // Dynamic Artwork Palette
     var palette by remember { mutableStateOf(ArtworkPalette()) }
@@ -216,10 +270,13 @@ fun NowPlayingScreen(
 
     // UI Dialog & Overlay States
     var showTrackInfo by remember { mutableStateOf(false) }
-    var centerMode by remember { mutableStateOf(CenterDisplayMode.ARTWORK) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showSleepTimerSheet by remember { mutableStateOf(false) }
+    var showSpeedSheet by remember { mutableStateOf(false) }
     var showOptionsMenu by remember { mutableStateOf(false) }
+    var showDeleteConfirmDialog by remember { mutableStateOf(false) }
+    var showMetadataEditor by remember { mutableStateOf(false) }
+    var showManualLyricsDialog by remember { mutableStateOf(false) }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -230,27 +287,68 @@ fun NowPlayingScreen(
     }
 
     // Back handling within Now Playing Screen
-    BackHandler(enabled = showTrackInfo) {
+    BackHandler(enabled = showDeleteConfirmDialog) {
+        showDeleteConfirmDialog = false
+    }
+    BackHandler(enabled = showTrackInfo && !showDeleteConfirmDialog) {
         showTrackInfo = false
     }
-    BackHandler(enabled = showOptionsMenu && !showTrackInfo) {
+    BackHandler(enabled = showOptionsMenu && !showTrackInfo && !showDeleteConfirmDialog) {
         showOptionsMenu = false
     }
-    BackHandler(enabled = showSleepTimerSheet && !showTrackInfo && !showOptionsMenu) {
+    BackHandler(enabled = showSpeedSheet && !showTrackInfo && !showOptionsMenu && !showDeleteConfirmDialog) {
+        showSpeedSheet = false
+    }
+    BackHandler(enabled = showSleepTimerSheet && !showTrackInfo && !showOptionsMenu && !showSpeedSheet && !showDeleteConfirmDialog) {
         showSleepTimerSheet = false
     }
-    BackHandler(enabled = showQueueSheet && !showTrackInfo && !showOptionsMenu && !showSleepTimerSheet) {
+    BackHandler(enabled = showQueueSheet && !showTrackInfo && !showOptionsMenu && !showSpeedSheet && !showSleepTimerSheet) {
         showQueueSheet = false
     }
-    BackHandler(enabled = centerMode != CenterDisplayMode.ARTWORK && !showTrackInfo && !showOptionsMenu && !showSleepTimerSheet && !showQueueSheet) {
+    BackHandler(enabled = centerMode != CenterDisplayMode.ARTWORK && !showTrackInfo && !showOptionsMenu && !showSpeedSheet && !showSleepTimerSheet && !showQueueSheet) {
         centerMode = CenterDisplayMode.ARTWORK
     }
-    BackHandler(enabled = centerMode == CenterDisplayMode.ARTWORK && !showTrackInfo && !showOptionsMenu && !showSleepTimerSheet && !showQueueSheet) {
+    BackHandler(enabled = centerMode == CenterDisplayMode.ARTWORK && !showTrackInfo && !showOptionsMenu && !showSpeedSheet && !showSleepTimerSheet && !showQueueSheet) {
         onDismiss()
     }
 
     if (showTrackInfo) {
         TrackInfoDialog(song = song, onDismiss = { showTrackInfo = false })
+    }
+
+    if (showMetadataEditor) {
+        MetadataEditorBottomSheet(
+            song = song,
+            onDismiss = { showMetadataEditor = false },
+            onSaveMetadata = { meta ->
+                val db = com.example.aura.data.local.database.AuraDatabase.getInstance(context)
+                val editor = com.example.aura.data.metadata.MetadataEditor(context, db.songDao())
+                editor.editMetadata(song.id, meta)
+            }
+        )
+    }
+
+    if (showManualLyricsDialog) {
+        ManualLyricsDialog(
+            song = song,
+            onDismiss = { showManualLyricsDialog = false },
+            onSaveLyrics = { rawLyrics ->
+                val db = com.example.aura.data.local.database.AuraDatabase.getInstance(context)
+                val parsed = com.example.aura.domain.model.LyricsParser.parse(rawLyrics)
+                val isSync = (parsed as? com.example.aura.domain.model.LyricsState.Success)?.isSynchronized ?: false
+                db.lyricsCacheDao().saveLyrics(
+                    com.example.aura.data.local.entity.LyricsCacheEntity(
+                        songId = song.id,
+                        rawLyrics = rawLyrics,
+                        isSynchronized = isSync,
+                        source = "MANUAL",
+                        offsetMs = 0L,
+                        cachedAt = System.currentTimeMillis()
+                    )
+                )
+                onRefreshLyrics()
+            }
+        )
     }
 
     if (showSleepTimerSheet) {
@@ -263,9 +361,18 @@ fun NowPlayingScreen(
         )
     }
 
+    if (showSpeedSheet) {
+        PlaybackSpeedBottomSheet(
+            currentSpeed = playbackState.playbackSpeed,
+            onSpeedSelected = onSetPlaybackSpeed,
+            onDismiss = { showSpeedSheet = false }
+        )
+    }
+
     if (showOptionsMenu) {
         PlayerOptionsMenuSheet(
             song = song,
+            playbackSpeed = playbackState.playbackSpeed,
             onDismiss = { showOptionsMenu = false },
             onOpenTrackInfo = {
                 showOptionsMenu = false
@@ -275,9 +382,23 @@ fun NowPlayingScreen(
                 showOptionsMenu = false
                 onOpenAudioEffects()
             },
+            onOpenPlaybackSpeed = {
+                showOptionsMenu = false
+                showSpeedSheet = true
+            },
             onOpenSleepTimer = {
                 showOptionsMenu = false
                 showSleepTimerSheet = true
+            },
+            onEditMetadata = {
+                showOptionsMenu = false
+                showMetadataEditor = true
+            },
+            onShareCard = {
+                showOptionsMenu = false
+                coroutineScope.launch {
+                    com.example.aura.ui.moments.MomentCardBitmapRenderer.renderAndShareTrackCard(context, song)
+                }
             },
             onRefreshLyrics = {
                 showOptionsMenu = false
@@ -285,13 +406,73 @@ fun NowPlayingScreen(
             },
             onAttachLyrics = {
                 showOptionsMenu = false
-                filePickerLauncher.launch("*/*")
+                showManualLyricsDialog = true
             },
             onClearLyricsCache = {
                 showOptionsMenu = false
                 onClearLyricsCache()
             },
+            onDeleteSong = {
+                showOptionsMenu = false
+                showDeleteConfirmDialog = true
+            },
             accentColor = animatedAccent
+        )
+    }
+
+    if (showDeleteConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirmDialog = false },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.DeleteOutline,
+                        contentDescription = null,
+                        tint = Color(0xFFFF5252),
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Delete Song from Device?",
+                        color = AuraOnSurface,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp
+                    )
+                }
+            },
+            text = {
+                Text(
+                    text = "Are you sure you want to delete '${song.title}' by ${song.artist}? The audio file will be permanently removed from your device storage and library.",
+                    color = AuraOnSurfaceVariant,
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteConfirmDialog = false
+                        onNext()
+                        coroutineScope.launch(Dispatchers.IO) {
+                            deleteSongFromDevice(context, song)
+                        }
+                        Toast.makeText(context, "Deleted '${song.title}' from device", Toast.LENGTH_SHORT).show()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFFF5252),
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Delete", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirmDialog = false }) {
+                    Text("Cancel", color = AuraOnSurfaceVariant)
+                }
+            },
+            containerColor = AuraSurfaceContainer,
+            shape = RoundedCornerShape(20.dp)
         )
     }
 
@@ -305,7 +486,8 @@ fun NowPlayingScreen(
             onReorderQueue = onReorderQueue,
             onClearQueue = onClearQueue,
             onToggleShuffle = onToggleShuffle,
-            onCycleRepeat = onCycleRepeat
+            onCycleRepeat = onCycleRepeat,
+            onSaveQueue = onSaveQueue
         )
     }
 
@@ -327,7 +509,9 @@ fun NowPlayingScreen(
                 playerHeightPx = it.height.toFloat()
                 playerWidthPx = it.width.toFloat()
             }
-            .offset { IntOffset(0, dragOffsetY.value.roundToInt().coerceAtLeast(0)) }
+            .graphicsLayer {
+                translationY = dragOffsetY.value.coerceAtLeast(0f)
+            }
             .background(Color(0xFF0C0706))
             .pointerInput(song.id) {
                 detectDragGestures(
@@ -383,7 +567,7 @@ fun NowPlayingScreen(
                                     dragOffsetX.animateTo(
                                         targetValue = 0f,
                                         animationSpec = spring(
-                                            dampingRatio = Spring.DampingRatioLowBouncy,
+                                            dampingRatio = 0.88f,
                                             stiffness = Spring.StiffnessMedium
                                         )
                                     )
@@ -400,7 +584,7 @@ fun NowPlayingScreen(
                                     dragOffsetX.animateTo(
                                         targetValue = 0f,
                                         animationSpec = spring(
-                                            dampingRatio = Spring.DampingRatioLowBouncy,
+                                            dampingRatio = 0.88f,
                                             stiffness = Spring.StiffnessMedium
                                         )
                                     )
@@ -411,7 +595,7 @@ fun NowPlayingScreen(
                                     dragOffsetX.animateTo(
                                         targetValue = 0f,
                                         animationSpec = spring(
-                                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                                            dampingRatio = 0.88f,
                                             stiffness = Spring.StiffnessMedium
                                         )
                                     )
@@ -426,7 +610,7 @@ fun NowPlayingScreen(
                                     dragOffsetY.animateTo(
                                         targetValue = 0f,
                                         animationSpec = spring(
-                                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                                            dampingRatio = 0.88f,
                                             stiffness = Spring.StiffnessMedium
                                         )
                                     )
@@ -481,44 +665,12 @@ fun NowPlayingScreen(
                     )
                 }
                 else -> {
-                    // "Adaptive Gradient" / Artwork Reactive
-                    if (song.artworkUri != null) {
-                        AsyncImage(
-                            model = song.artworkUri,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .blur(50.dp)
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        animatedBgStart.copy(alpha = 0.82f),
-                                        animatedBgEnd.copy(alpha = 0.90f),
-                                        Color(0xFF04060C)
-                                    )
-                                )
-                            )
-                    )
-                    // Radial accent aura glow centered on artwork
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = 80.dp)
-                            .size(280.dp)
-                            .background(
-                                Brush.radialGradient(
-                                    listOf(
-                                        animatedGlowColor.copy(alpha = 0.22f),
-                                        Color.Transparent
-                                    )
-                                )
-                            )
+                    // "Adaptive Gradient" / Dynamic Ambient 6x6 Mesh Backdrop (design.md Section 3.4)
+                    ArtworkMeshBackdrop(
+                        artworkUri = song.artworkUri,
+                        dominantColor = animatedAccent,
+                        vibrantAccent = animatedGlowColor,
+                        secondaryMuted = animatedBgEnd
                     )
                 }
             }
@@ -559,7 +711,8 @@ fun NowPlayingScreen(
                         onCycleRepeat = onCycleRepeat,
                         onOpenAudioEffects = onOpenAudioEffects,
                         onShowSleepTimer = { showSleepTimerSheet = true },
-                        sleepTimerMinutes = (sleepTimerSettings.remainingSeconds / 60).toInt()
+                        sleepTimerMinutes = (sleepTimerSettings.remainingSeconds / 60).toInt(),
+                        playbackPositionMs = playbackPositionMs
                     )
                 }
                 CenterDisplayMode.LYRICS -> {
@@ -578,13 +731,14 @@ fun NowPlayingScreen(
                         onNext = onNext,
                         onPrevious = onPrevious,
                         onToggleShuffle = onToggleShuffle,
-                        onCycleRepeat = onCycleRepeat
+                        onCycleRepeat = onCycleRepeat,
+                        playbackPositionMs = playbackPositionMs
                     )
                 }
 
                 CenterDisplayMode.VISUALIZER -> {
                     VisualizerFullStage(
-                        audioData = visualizerData,
+                        audioData = activeVisualizerData,
                         style = effectsState.visualizer.style,
                         accentColor = animatedAccent,
                         onClose = { centerMode = CenterDisplayMode.ARTWORK }
@@ -622,14 +776,28 @@ private fun NowPlayingMainStage(
     onCycleRepeat: () -> Unit,
     onOpenAudioEffects: () -> Unit,
     onShowSleepTimer: () -> Unit,
-    sleepTimerMinutes: Int
+    sleepTimerMinutes: Int,
+    playbackPositionMs: StateFlow<Long>? = null
 ) {
+    var isScrubbing by remember { mutableStateOf(false) }
+    val isPlaying = playbackState.status == PlaybackStatus.PLAYING
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        // Dismiss Strip (Section 3.3 - 32dp capsule)
+        Box(
+            modifier = Modifier
+                .padding(top = 8.dp, bottom = 4.dp)
+                .size(width = 36.dp, height = 4.5.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.28f))
+                .clickable { onDismiss() }
+        )
+
         // Header Controls
         PlayerTopBar(
             song = song,
@@ -640,25 +808,26 @@ private fun NowPlayingMainStage(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Center Artwork Showcase with interactive swipe translation, scale, and alpha
-        val swipeProgress = (abs(dragOffsetX.value) / (if (playerWidthPx > 0) playerWidthPx else 1000f)).coerceIn(0f, 1f)
-        val swipeAlpha = (1f - swipeProgress * 0.45f).coerceIn(0.55f, 1f)
-        val swipeScale = (1f - swipeProgress * 0.10f).coerceIn(0.90f, 1f)
-
+        // Center Artwork Showcase with interactive swipe translation, scale, and alpha (draw-phase GPU only)
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .offset { IntOffset(dragOffsetX.value.roundToInt(), 0) }
                 .graphicsLayer {
-                    alpha = swipeAlpha
-                    scaleX = swipeScale
-                    scaleY = swipeScale
+                    translationX = dragOffsetX.value
+                    val pWidth = if (playerWidthPx > 0) playerWidthPx else 1000f
+                    val swipeProgress = (kotlin.math.abs(dragOffsetX.value) / pWidth).coerceIn(0f, 1f)
+                    alpha = (1f - swipeProgress * 0.45f).coerceIn(0.55f, 1f)
+                    val s = (1f - swipeProgress * 0.10f).coerceIn(0.90f, 1f)
+                    scaleX = s
+                    scaleY = s
                 },
             contentAlignment = Alignment.Center
         ) {
             ArtworkDisplay(
                 song = song,
+                isPlaying = isPlaying,
+                isScrubbing = isScrubbing,
                 glowColor = animatedGlowColor,
                 onLyricsClick = onToggleLyrics
             )
@@ -677,14 +846,21 @@ private fun NowPlayingMainStage(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Fluid Wave Scrubber (Section 10)
-        AuraProgressBar(
+        // BitChord ThinSlider Scrubber (design.md Section 3.5 & 7.2)
+        ThinSlider(
             positionMs = playbackState.currentPositionMs,
             durationMs = playbackState.durationMs,
-            onSeek = onSeek,
-            onSeekTimestamp = onSeekTimestamp,
-            activeColor = animatedAccent,
-            showWaveformTrail = true
+            onSeek = {
+                isScrubbing = true
+                onSeek(it)
+            },
+            onSeekTimestamp = {
+                isScrubbing = false
+                onSeekTimestamp(it)
+            },
+            formatBadge = if (song.isLossless) "Lossless • FLAC" else "Hi-Res Audio",
+            isLoading = playbackState.status == PlaybackStatus.BUFFERING,
+            positionFlow = playbackPositionMs
         )
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -829,122 +1005,183 @@ private fun PlayerTopBar(
 
 /**
  * Center Artwork Showcase with Rounded Corners, Ambient Shadow, Gloss and Badges
+ * Implements BitChord sleeve physics (design.md Section 3.3):
+ * - Playing: 1.0f
+ * - Paused: 0.88f scale with CubicBezierEasing(0.215, 0.61, 0.355, 1.0) over 500ms
+ * - Scrubbing: 0.94f scale
+ * - Corner radius: 16dp (PLAYER_ART_CORNER)
  */
 @Composable
 private fun ArtworkDisplay(
     song: Song,
+    isPlaying: Boolean = true,
+    isScrubbing: Boolean = false,
     glowColor: Color,
     onLyricsClick: () -> Unit
 ) {
-    val cornerRadius = 32.dp
+    val appearance = LocalAuraAppearance.current
+    val isMovingDisc = appearance.albumArtDisplayMode == "Moving Disc"
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth(0.92f)
-            .aspectRatio(1f),
-        contentAlignment = Alignment.Center
-    ) {
-        // Deep ambient glow
+    if (isMovingDisc) {
         Box(
             modifier = Modifier
-                .fillMaxSize(0.92f)
-                .shadow(
-                    elevation = 32.dp,
-                    shape = RoundedCornerShape(cornerRadius),
-                    spotColor = glowColor.copy(alpha = 0.35f),
-                    ambientColor = glowColor.copy(alpha = 0.20f)
-                )
-        )
-
-        // Artwork Container
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(RoundedCornerShape(cornerRadius))
-                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(cornerRadius))
-                .background(Color(0xFF141414))
+                .fillMaxWidth(0.88f)
+                .aspectRatio(1f)
                 .auraPressable(pressedScale = 0.98f, onClick = onLyricsClick),
             contentAlignment = Alignment.Center
         ) {
-            AnimatedContent(
-                targetState = song,
-                transitionSpec = {
-                    (fadeIn(animationSpec = tween(AuraMotion.DurationArtworkTransition, easing = AuraMotion.CinematicEasing)) +
-                            scaleIn(initialScale = 0.95f, animationSpec = tween(AuraMotion.DurationArtworkTransition, easing = AuraMotion.CinematicEasing)))
-                        .togetherWith(
-                            fadeOut(animationSpec = tween(AuraMotion.DurationArtworkTransition, easing = AuraMotion.CinematicEasing)) +
-                                    scaleOut(targetScale = 1.03f, animationSpec = tween(AuraMotion.DurationArtworkTransition, easing = AuraMotion.CinematicEasing))
-                        )
-                },
-                label = "artwork_transition",
-                modifier = Modifier.fillMaxSize()
-            ) { currentSong ->
-                if (currentSong.artworkUri != null) {
-                    AsyncImage(
-                        model = currentSong.artworkUri,
-                        contentDescription = currentSong.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    AuraFallbackArtwork(
-                        modifier = Modifier.fillMaxSize(),
-                        cornerRadius = cornerRadius,
-                        iconSize = 64.dp
-                    )
-                }
-            }
-
-            // Subtle top-left offline cache tag badge
+            // Ambient circular aura glow
             Box(
                 modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(14.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.50f))
-                    .border(1.dp, Color.White.copy(alpha = 0.15f), CircleShape)
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.Headphones,
-                        contentDescription = null,
-                        tint = Color(0xFFFBBF24),
-                        modifier = Modifier.size(11.dp)
+                    .fillMaxSize(0.82f)
+                    .shadow(
+                        elevation = 32.dp,
+                        shape = CircleShape,
+                        spotColor = glowColor.copy(alpha = 0.45f),
+                        ambientColor = glowColor.copy(alpha = 0.25f)
                     )
-                    Spacer(modifier = Modifier.width(5.dp))
+            )
+
+            AuraVinylDisc(
+                artworkUri = song.artworkUri,
+                isPlaying = isPlaying,
+                size = 280.dp,
+                centerLabelFraction = 0.38f,
+                accentColor = glowColor.takeIf { it != Color.Transparent } ?: LocalAuraAccent.current,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    } else {
+        val cornerRadius = 16.dp
+
+        val targetScale = when {
+            !isPlaying -> 0.88f
+            isScrubbing -> 0.94f
+            else -> 1.0f
+        }
+
+        val scaleAnim = animateFloatAsState(
+            targetValue = targetScale,
+            animationSpec = tween(
+                durationMillis = AuraMotion.ArtworkScaleDuration,
+                easing = AuraMotion.ArtworkScaleEasing
+            ),
+            label = "sleeve_scale"
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.90f)
+                .aspectRatio(1f)
+                .graphicsLayer {
+                    val s = scaleAnim.value
+                    scaleX = s
+                    scaleY = s
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            // Deep ambient glow
+            Box(
+                modifier = Modifier
+                    .fillMaxSize(0.92f)
+                    .shadow(
+                        elevation = 28.dp,
+                        shape = RoundedCornerShape(cornerRadius),
+                        spotColor = glowColor.copy(alpha = 0.35f),
+                        ambientColor = glowColor.copy(alpha = 0.20f)
+                    )
+            )
+
+            // Artwork Container
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(cornerRadius))
+                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(cornerRadius))
+                    .background(Color(0xFF141414))
+                    .auraPressable(pressedScale = 0.98f, onClick = onLyricsClick),
+                contentAlignment = Alignment.Center
+            ) {
+                AnimatedContent(
+                    targetState = song,
+                    transitionSpec = {
+                        (fadeIn(animationSpec = tween(AuraMotion.DurationArtworkTransition, easing = AuraMotion.CinematicEasing)) +
+                                scaleIn(initialScale = 0.95f, animationSpec = tween(AuraMotion.DurationArtworkTransition, easing = AuraMotion.CinematicEasing)))
+                            .togetherWith(
+                                fadeOut(animationSpec = tween(AuraMotion.DurationArtworkTransition, easing = AuraMotion.CinematicEasing)) +
+                                        scaleOut(targetScale = 1.03f, animationSpec = tween(AuraMotion.DurationArtworkTransition, easing = AuraMotion.CinematicEasing))
+                            )
+                    },
+                    label = "artwork_transition",
+                    modifier = Modifier.fillMaxSize()
+                ) { currentSong ->
+                    if (currentSong.artworkUri != null) {
+                        AsyncImage(
+                            model = currentSong.artworkUri,
+                            contentDescription = currentSong.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        AuraFallbackArtwork(
+                            modifier = Modifier.fillMaxSize(),
+                            cornerRadius = cornerRadius,
+                            iconSize = 64.dp
+                        )
+                    }
+                }
+
+                // Subtle top-left offline cache tag badge
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(14.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.50f))
+                        .border(1.dp, Color.White.copy(alpha = 0.15f), CircleShape)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Headphones,
+                            contentDescription = null,
+                            tint = Color(0xFFFBBF24),
+                            modifier = Modifier.size(11.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "OFFLINE CACHE",
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 1.sp,
+                            color = Color.White.copy(alpha = 0.92f)
+                        )
+                    }
+                }
+
+                // Audio Quality Pill Badge Overlay (Top-Right)
+                val badgeText = when {
+                    song.isLossless -> "LOSSLESS"
+                    song.sampleRate >= 48000 -> "HI-RES"
+                    else -> "HQ AUDIO"
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(14.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.50f))
+                        .border(1.dp, Color.White.copy(alpha = 0.15f), CircleShape)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
                     Text(
-                        text = "OFFLINE CACHE",
+                        text = badgeText,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 1.sp,
+                        letterSpacing = 1.2.sp,
                         color = Color.White.copy(alpha = 0.92f)
                     )
                 }
-            }
-
-            // Audio Quality Pill Badge Overlay (Top-Right)
-            val badgeText = when {
-                song.isLossless -> "LOSSLESS"
-                song.sampleRate >= 48000 -> "HI-RES"
-                else -> "HQ AUDIO"
-            }
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(14.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.50f))
-                    .border(1.dp, Color.White.copy(alpha = 0.15f), CircleShape)
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    text = badgeText,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 1.2.sp,
-                    color = Color.White.copy(alpha = 0.92f)
-                )
             }
         }
     }
@@ -1309,10 +1546,16 @@ private fun SyncedLyricsFullStage(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onToggleShuffle: () -> Unit,
-    onCycleRepeat: () -> Unit
+    onCycleRepeat: () -> Unit,
+    playbackPositionMs: StateFlow<Long>? = null
 ) {
     val listState = rememberLazyListState()
     var isFullscreenLyrics by remember { mutableStateOf(false) }
+
+    val coroutineScope = rememberCoroutineScope()
+    val dragOffsetY = remember { Animatable(0f) }
+    val density = LocalDensity.current
+    val dismissThresholdPx = with(density) { 110.dp.toPx() }
 
     val infiniteTransition = rememberInfiniteTransition(label = "sync_pulse")
     val pulseAlpha by infiniteTransition.animateFloat(
@@ -1325,18 +1568,145 @@ private fun SyncedLyricsFullStage(
         label = "pulse_alpha"
     )
 
+    // Fluid NestedScroll connection to catch downward pull at top of lyrics list
+    val nestedScrollConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                val delta = available.y
+                if (delta < 0 && dragOffsetY.value > 0f) {
+                    val consumed = delta.coerceAtLeast(-dragOffsetY.value)
+                    coroutineScope.launch {
+                        dragOffsetY.snapTo((dragOffsetY.value + consumed).coerceAtLeast(0f))
+                    }
+                    return Offset(0f, consumed)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                val delta = available.y
+                if (delta > 0 && listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) {
+                    coroutineScope.launch {
+                        dragOffsetY.snapTo((dragOffsetY.value + delta * 0.75f).coerceAtLeast(0f))
+                    }
+                    return Offset(0f, delta)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (dragOffsetY.value > dismissThresholdPx || available.y > 1000f) {
+                    dragOffsetY.animateTo(
+                        targetValue = 700f,
+                        animationSpec = tween(durationMillis = 180, easing = FastOutLinearInEasing)
+                    )
+                    onBack()
+                    return available
+                } else if (dragOffsetY.value > 0f) {
+                    dragOffsetY.animateTo(
+                        targetValue = 0f,
+                        animationSpec = spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow)
+                    )
+                    return available
+                }
+                return Velocity.Zero
+            }
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .nestedScroll(nestedScrollConnection)
+            .graphicsLayer {
+                translationY = dragOffsetY.value
+                alpha = (1f - (dragOffsetY.value / 900f)).coerceIn(0.2f, 1f)
+            }
             .padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        // Translucent Top Glass Drag Handle
+        if (!isFullscreenLyrics) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures(
+                            onDragEnd = {
+                                if (dragOffsetY.value > dismissThresholdPx) {
+                                    coroutineScope.launch {
+                                        dragOffsetY.animateTo(700f, tween(180, easing = FastOutLinearInEasing))
+                                        onBack()
+                                    }
+                                } else {
+                                    coroutineScope.launch {
+                                        dragOffsetY.animateTo(0f, spring(0.84f, Spring.StiffnessMediumLow))
+                                    }
+                                }
+                            },
+                            onDragCancel = {
+                                coroutineScope.launch {
+                                    dragOffsetY.animateTo(0f, spring(0.84f, Spring.StiffnessMediumLow))
+                                }
+                            },
+                            onVerticalDrag = { change, dragAmount ->
+                                change.consume()
+                                coroutineScope.launch {
+                                    dragOffsetY.snapTo((dragOffsetY.value + dragAmount).coerceAtLeast(0f))
+                                }
+                            }
+                        )
+                    }
+                    .padding(top = 8.dp, bottom = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(38.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.28f))
+                )
+            }
+        }
+
         // Lyrics Header
         if (!isFullscreenLyrics) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 10.dp, bottom = 4.dp),
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures(
+                            onDragEnd = {
+                                if (dragOffsetY.value > dismissThresholdPx) {
+                                    coroutineScope.launch {
+                                        dragOffsetY.animateTo(700f, tween(180, easing = FastOutLinearInEasing))
+                                        onBack()
+                                    }
+                                } else {
+                                    coroutineScope.launch {
+                                        dragOffsetY.animateTo(0f, spring(0.84f, Spring.StiffnessMediumLow))
+                                    }
+                                }
+                            },
+                            onDragCancel = {
+                                coroutineScope.launch {
+                                    dragOffsetY.animateTo(0f, spring(0.84f, Spring.StiffnessMediumLow))
+                                }
+                            },
+                            onVerticalDrag = { change, dragAmount ->
+                                change.consume()
+                                coroutineScope.launch {
+                                    dragOffsetY.snapTo((dragOffsetY.value + dragAmount).coerceAtLeast(0f))
+                                }
+                            }
+                        )
+                    }
+                    .padding(top = 4.dp, bottom = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1462,8 +1832,14 @@ private fun SyncedLyricsFullStage(
                             Text(text = "No lyrics text available", color = AuraOnSurfaceVariant, fontSize = 15.sp)
                         }
                     } else {
-                        val activeIndex = remember(lyricsState, playbackState.currentPositionMs) {
-                            lyricsState.getActiveLineIndex(playbackState.currentPositionMs)
+                        val currentPos = if (playbackPositionMs != null) {
+                            val flowPos by playbackPositionMs.collectAsState()
+                            flowPos
+                        } else {
+                            playbackState.currentPositionMs
+                        }
+                        val activeIndex = remember(lyricsState, currentPos) {
+                            lyricsState.getActiveLineIndex(currentPos)
                         }
 
                         if (lyricsSettings.autoScroll) {
@@ -1480,52 +1856,70 @@ private fun SyncedLyricsFullStage(
                                 .fillMaxSize()
                                 .padding(vertical = 8.dp)
                         ) {
-                            itemsIndexed(lines) { index, line ->
-                                val distance = abs(index - activeIndex)
+                            itemsIndexed(
+                                items = lines,
+                                key = { index, line -> "${line.timestampMs}_$index" },
+                                contentType = { _, _ -> "lyric_line" }
+                            ) { index, line ->
                                 val isCurrent = index == activeIndex
+                                val isBackingVocal = line.text.startsWith("(") || line.text.startsWith("[")
+                                
                                 val targetAlpha = when {
                                     isCurrent -> 1.0f
-                                    distance == 1 -> 0.55f
-                                    distance == 2 -> 0.35f
-                                    else -> 0.20f
+                                    isBackingVocal -> 0.72f
+                                    else -> 0.45f
                                 }
-                                val animatedAlpha by animateColorAsState(
-                                    targetValue = Color.White.copy(alpha = targetAlpha),
-                                    animationSpec = tween(AuraMotion.DurationLyricsScroll, easing = AuraMotion.CinematicEasing),
-                                    label = "lyric_alpha_$index"
-                                )
+                                val lyricColor = Color.White.copy(alpha = targetAlpha)
 
-                                val lineFontSize = if (isCurrent) 30.sp else 24.sp
-                                val lineFontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold
+                                val lineStyle = when {
+                                    isCurrent -> BitChordTypography.LyricLead
+                                    isBackingVocal -> BitChordTypography.LyricBacking
+                                    else -> BitChordTypography.LyricLead.copy(fontWeight = FontWeight.SemiBold)
+                                }
 
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .padding(start = if (isBackingVocal) 20.dp else 0.dp)
+                                        .graphicsLayer {
+                                            scaleX = if (isCurrent) 1.03f else 1.0f
+                                            scaleY = if (isCurrent) 1.03f else 1.0f
+                                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
+                                        }
                                         .auraPressable(pressedScale = 0.98f) {
                                             if (lyricsState.isSynchronized && line.timestampMs >= 0L) {
                                                 onSeekTo(line.timestampMs)
                                             }
                                         }
-                                        .padding(vertical = 10.dp, horizontal = 4.dp),
+                                        .padding(vertical = 12.dp, horizontal = 4.dp),
                                     contentAlignment = Alignment.CenterStart
                                 ) {
-                                    Text(
-                                        text = line.text,
-                                        color = if (isCurrent) Color.White else animatedAlpha,
-                                        fontSize = lineFontSize,
-                                        fontWeight = lineFontWeight,
-                                        lineHeight = (lineFontSize.value * 1.3f).sp,
-                                        style = if (isCurrent) {
-                                            androidx.compose.ui.text.TextStyle(
-                                                shadow = Shadow(
-                                                    color = Color.White.copy(alpha = 0.45f),
-                                                    blurRadius = 18f
+                                    Column {
+                                        Text(
+                                            text = line.text,
+                                            color = lyricColor,
+                                            style = if (isCurrent) {
+                                                lineStyle.copy(
+                                                    shadow = Shadow(
+                                                        color = Color.White.copy(alpha = 0.70f),
+                                                        blurRadius = 12f
+                                                    )
                                                 )
+                                            } else {
+                                                lineStyle
+                                            }
+                                        )
+                                        if (!line.translation.isNullOrBlank()) {
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                            Text(
+                                                text = line.translation,
+                                                color = lyricColor.copy(alpha = (targetAlpha * 0.75f).coerceAtLeast(0.35f)),
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Normal,
+                                                lineHeight = 18.sp
                                             )
-                                        } else {
-                                            androidx.compose.ui.text.TextStyle.Default
                                         }
-                                    )
+                                    }
                                 }
                             }
                         }
@@ -1552,14 +1946,15 @@ private fun SyncedLyricsFullStage(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Embedded Scrubber & Progression
-        AuraProgressBar(
+        // BitChord ThinSlider Scrubber (design.md Section 3.5 & 7.2)
+        ThinSlider(
             positionMs = playbackState.currentPositionMs,
             durationMs = playbackState.durationMs,
             onSeek = onSeek,
             onSeekTimestamp = onSeekTo,
-            activeColor = animatedAccent,
-            showWaveformTrail = true
+            formatBadge = if (song.isLossless) "Lossless • FLAC" else "Hi-Res Audio",
+            isLoading = playbackState.status == PlaybackStatus.BUFFERING,
+            positionFlow = playbackPositionMs
         )
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -1648,13 +2043,18 @@ private fun VisualizerFullStage(
 @Composable
 private fun PlayerOptionsMenuSheet(
     song: Song,
+    playbackSpeed: Float = 1.0f,
     onDismiss: () -> Unit,
     onOpenTrackInfo: () -> Unit,
     onOpenAudioEffects: () -> Unit,
+    onOpenPlaybackSpeed: () -> Unit,
     onOpenSleepTimer: () -> Unit,
+    onEditMetadata: () -> Unit,
+    onShareCard: () -> Unit,
     onRefreshLyrics: () -> Unit,
     onAttachLyrics: () -> Unit,
     onClearLyricsCache: () -> Unit,
+    onDeleteSong: () -> Unit,
     accentColor: Color
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -1722,11 +2122,25 @@ private fun PlayerOptionsMenuSheet(
 
             // Action Items
             OptionItemRow(icon = Icons.Default.Info, title = "Track Information", onClick = onOpenTrackInfo)
+            OptionItemRow(icon = Icons.Default.Edit, title = "Edit Tags & Metadata", onClick = onEditMetadata)
+            OptionItemRow(icon = Icons.Default.Share, title = "Share Music Card", onClick = onShareCard)
             OptionItemRow(icon = Icons.Default.Tune, title = "Audio Effects & Equalizer", onClick = onOpenAudioEffects)
+            OptionItemRow(
+                icon = Icons.Default.Speed,
+                title = "Playback Speed (${"%.2f".format(playbackSpeed)}x)",
+                onClick = onOpenPlaybackSpeed
+            )
             OptionItemRow(icon = Icons.Default.Schedule, title = "Sleep Timer", onClick = onOpenSleepTimer)
             OptionItemRow(icon = Icons.Default.Refresh, title = "Search & Refresh Lyrics", onClick = onRefreshLyrics)
             OptionItemRow(icon = Icons.Default.FileOpen, title = "Attach Lyrics File (.lrc / .txt)", onClick = onAttachLyrics)
             OptionItemRow(icon = Icons.Default.DeleteOutline, title = "Clear Lyrics Cache", onClick = onClearLyricsCache)
+            OptionItemRow(
+                icon = Icons.Default.DeleteOutline,
+                title = "Delete Song from Device",
+                tint = Color(0xFFFF5252),
+                textColor = Color(0xFFFF5252),
+                onClick = onDeleteSong
+            )
         }
     }
 }
@@ -1735,7 +2149,9 @@ private fun PlayerOptionsMenuSheet(
 private fun OptionItemRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    tint: Color = Color.White.copy(alpha = 0.85f),
+    textColor: Color = Color.White
 ) {
     Row(
         modifier = Modifier
@@ -1745,8 +2161,8 @@ private fun OptionItemRow(
             .padding(horizontal = 12.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(22.dp))
+        Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
         Spacer(modifier = Modifier.width(16.dp))
-        Text(text = title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Color.White)
+        Text(text = title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = textColor)
     }
 }

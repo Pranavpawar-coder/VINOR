@@ -1,6 +1,7 @@
 package com.example.aura.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,9 +22,6 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,18 +32,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.aura.domain.model.Playlist
 import com.example.aura.domain.model.Song
-import com.example.aura.theme.AuraOnPrimary
-import com.example.aura.theme.AuraOnSurface
-import com.example.aura.theme.AuraOnSurfaceVariant
-import com.example.aura.theme.AuraOutline
-import com.example.aura.theme.AuraPrimary
-import com.example.aura.theme.AuraSurfaceContainer
-import com.example.aura.theme.AuraSurfaceContainerHigh
+import com.example.aura.theme.AuraDeepBlack
+import com.example.aura.theme.AuraGlassBorderDefault
+import com.example.aura.theme.AuraGlassSurfaceDefault
+import com.example.aura.theme.AuraSurfaceBlack
+import com.example.aura.theme.AuraTextPrimary
+import com.example.aura.theme.AuraTextSecondary
+import com.example.aura.theme.AuraTextTertiary
+import com.example.aura.theme.LocalAuraAccent
+import com.example.aura.theme.auraPressable
 
 @Composable
 fun PlaylistSelectionDialog(
@@ -57,43 +58,77 @@ fun PlaylistSelectionDialog(
 ) {
     var showCreateInput by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
+    val currentAccent = LocalAuraAccent.current
 
     Dialog(onDismissRequest = onDismiss) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(28.dp))
-                .background(AuraSurfaceContainer)
-                .padding(20.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(AuraSurfaceBlack)
+                .border(1.dp, AuraGlassBorderDefault, RoundedCornerShape(24.dp))
+                .padding(22.dp)
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
+                // Header Row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Add to Playlist",
-                        color = AuraOnSurface,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(currentAccent.copy(alpha = 0.15f))
+                                .border(1.dp, currentAccent.copy(alpha = 0.35f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                                contentDescription = null,
+                                tint = currentAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "Add to Playlist",
+                            color = AuraTextPrimary,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.3).sp
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(AuraGlassSurfaceDefault)
+                            .border(1.dp, AuraGlassBorderDefault, CircleShape)
+                            .clickable(onClick = onDismiss),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Close",
-                            tint = AuraOutline,
-                            modifier = Modifier.size(20.dp)
+                            tint = AuraTextSecondary,
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
 
+                Spacer(modifier = Modifier.height(6.dp))
+
                 Text(
                     text = "${song.title} • ${song.artist}",
-                    color = AuraOnSurfaceVariant,
+                    color = AuraTextSecondary,
                     fontSize = 12.sp,
                     maxLines = 1,
-                    modifier = Modifier.padding(top = 2.dp, bottom = 16.dp)
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(bottom = 16.dp)
                 )
 
                 if (showCreateInput) {
@@ -101,33 +136,29 @@ fun PlaylistSelectionDialog(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        OutlinedTextField(
-                            value = newPlaylistName,
-                            onValueChange = { newPlaylistName = it },
-                            placeholder = { Text("Playlist name", color = AuraOutline, fontSize = 13.sp) },
-                            singleLine = true,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = AuraPrimary,
-                                unfocusedBorderColor = AuraOutline,
-                                focusedTextColor = AuraOnSurface,
-                                unfocusedTextColor = AuraOnSurface
-                            ),
-                            modifier = Modifier.weight(1f)
-                        )
+                        Box(modifier = Modifier.weight(1f)) {
+                            AuraGlassInputField(
+                                value = newPlaylistName,
+                                onValueChange = { newPlaylistName = it },
+                                placeholder = "Playlist name"
+                            )
+                        }
                         Spacer(modifier = Modifier.width(8.dp))
                         Box(
                             modifier = Modifier
+                                .height(44.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(AuraPrimary)
-                                .clickable {
+                                .background(if (newPlaylistName.isNotBlank()) currentAccent else currentAccent.copy(alpha = 0.35f))
+                                .auraPressable(pressedScale = 0.95f) {
                                     if (newPlaylistName.isNotBlank()) {
                                         onCreatePlaylist(newPlaylistName.trim())
                                         onDismiss()
                                     }
                                 }
-                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                                .padding(horizontal = 16.dp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Text(text = "Save", color = AuraOnPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text(text = "Save", color = AuraDeepBlack, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                     Spacer(modifier = Modifier.height(14.dp))
@@ -136,21 +167,30 @@ fun PlaylistSelectionDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .background(AuraSurfaceContainerHigh)
+                            .background(AuraGlassSurfaceDefault)
+                            .border(1.dp, AuraGlassBorderDefault, RoundedCornerShape(14.dp))
                             .clickable { showCreateInput = true }
-                            .padding(14.dp),
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = "New Playlist",
-                            tint = AuraPrimary,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(currentAccent.copy(alpha = 0.15f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = "New Playlist",
+                                tint = currentAccent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            text = "New Playlist",
-                            color = AuraPrimary,
+                            text = "Create New Playlist",
+                            color = currentAccent,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -159,23 +199,31 @@ fun PlaylistSelectionDialog(
                 }
 
                 if (playlists.isEmpty()) {
-                    Text(
-                        text = "No custom playlists yet. Tap 'New Playlist' to create one.",
-                        color = AuraOnSurfaceVariant,
-                        fontSize = 13.sp,
-                        modifier = Modifier.padding(vertical = 16.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 18.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "No custom playlists yet",
+                            color = AuraTextTertiary,
+                            fontSize = 13.sp
+                        )
+                    }
                 } else {
                     LazyColumn(
-                        modifier = Modifier.height(220.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.height(200.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         items(playlists, key = { it.id }) { playlist ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
-                                    .clickable {
+                                    .background(AuraGlassSurfaceDefault)
+                                    .border(1.dp, AuraGlassBorderDefault, RoundedCornerShape(12.dp))
+                                    .auraPressable(pressedScale = 0.97f) {
                                         onSelectPlaylist(playlist)
                                         onDismiss()
                                     }
@@ -184,24 +232,26 @@ fun PlaylistSelectionDialog(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(38.dp)
+                                        .size(34.dp)
                                         .clip(CircleShape)
-                                        .background(AuraSurfaceContainerHigh),
+                                        .background(currentAccent.copy(alpha = 0.12f)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.QueueMusic,
                                         contentDescription = null,
-                                        tint = AuraPrimary,
-                                        modifier = Modifier.size(20.dp)
+                                        tint = currentAccent,
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Text(
                                     text = playlist.name,
-                                    color = AuraOnSurface,
+                                    color = AuraTextPrimary,
                                     fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }

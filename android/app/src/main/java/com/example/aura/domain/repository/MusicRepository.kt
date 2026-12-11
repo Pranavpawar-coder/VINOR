@@ -66,7 +66,23 @@ interface MusicRepository {
     suspend fun getStatistics(): com.example.aura.domain.model.ListeningStatistics
     suspend fun recordListeningSession(songId: String, durationMs: Long)
 
+    // Moments & Time Capsule
+    fun getListeningHistoryBetween(startTime: Long, endTime: Long): Flow<List<com.example.aura.data.local.entity.ListeningHistoryEntity>>
+    suspend fun getListeningHistoryBetweenSync(startTime: Long, endTime: Long): List<com.example.aura.data.local.entity.ListeningHistoryEntity>
+    fun getAllListeningHistory(): Flow<List<com.example.aura.data.local.entity.ListeningHistoryEntity>>
+    suspend fun getAllListeningHistorySync(): List<com.example.aura.data.local.entity.ListeningHistoryEntity>
+    fun getAllTimeCapsules(): Flow<List<com.example.aura.data.local.entity.TimeCapsuleEntity>>
+    suspend fun getTimeCapsuleById(id: Long): com.example.aura.data.local.entity.TimeCapsuleEntity?
+    suspend fun saveTimeCapsule(capsule: com.example.aura.data.local.entity.TimeCapsuleEntity): Long
+    suspend fun deleteTimeCapsule(id: Long)
+    suspend fun isTimeCapsuleSaved(startDate: Long, periodType: String): Boolean
+
     // Tag & Artwork Editing
+    suspend fun editMetadata(
+        songId: String,
+        metadata: com.example.aura.data.audio.EditableSongMetadata
+    ): com.example.aura.data.audio.MetadataSaveResult
+
     suspend fun updateSongMetadata(
         songId: String,
         title: String,
@@ -77,6 +93,13 @@ interface MusicRepository {
         trackNumber: Int?,
         artworkUri: String? = null
     ): Boolean
+
+    // Lyrics Manual Input
+    suspend fun saveManualLyricsText(songId: String, rawLyrics: String): LyricsState
+
+    // History Deletion
+    suspend fun deleteListeningHistory(id: Long)
+    suspend fun clearAllListeningHistory()
 
     // Backup & Restore
     suspend fun createBackupJson(): String

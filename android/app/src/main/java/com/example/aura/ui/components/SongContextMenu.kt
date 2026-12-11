@@ -1,6 +1,9 @@
 package com.example.aura.ui.components
 
+import android.media.MediaScannerConnection
+import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,11 +16,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.FilterAlt
@@ -26,40 +32,53 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Queue
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.window.Dialog
-import java.io.File
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.aura.domain.model.Playlist
 import com.example.aura.domain.model.Song
-import com.example.aura.theme.AuraOnSurface
-import com.example.aura.theme.AuraOnSurfaceVariant
-import com.example.aura.theme.AuraOutlineVariant
-import com.example.aura.theme.AuraPrimary
-import com.example.aura.theme.AuraSecondary
-import com.example.aura.theme.AuraSurfaceContainer
-import com.example.aura.theme.AuraSurfaceContainerHigh
+import com.example.aura.theme.AuraDeepBlack
+import com.example.aura.theme.AuraGlassBorderDefault
+import com.example.aura.theme.AuraGlassSurfaceDefault
+import com.example.aura.theme.AuraSurfaceBlack
+import com.example.aura.theme.AuraTextPrimary
+import com.example.aura.theme.AuraTextSecondary
+import com.example.aura.theme.AuraTextTertiary
+import com.example.aura.theme.LocalAuraAccent
+import com.example.aura.theme.auraPressable
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -75,15 +94,36 @@ fun SongContextMenuBottomSheet(
     onCreatePlaylist: (String) -> Unit,
     onHideSong: (() -> Unit)? = null,
     onHideFolder: ((folderPath: String) -> Unit)? = null,
-    onHideSimilar: ((pattern: String) -> Unit)? = null
+    onHideSimilar: ((pattern: String) -> Unit)? = null,
+    onDeleteSong: (() -> Unit)? = null
 ) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     var showTrackInfo by remember { mutableStateOf(false) }
+    var showMetadataEditor by remember { mutableStateOf(false) }
     var showPlaylistPicker by remember { mutableStateOf(false) }
     var showHideDialog by remember { mutableStateOf(false) }
+    var showDeleteConfirmDialog by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val currentAccent = LocalAuraAccent.current
 
     if (showTrackInfo) {
         TrackInfoDialog(song = song, onDismiss = { showTrackInfo = false })
+    }
+
+    if (showMetadataEditor) {
+        MetadataEditorBottomSheet(
+            song = song,
+            onDismiss = {
+                showMetadataEditor = false
+                onDismiss()
+            },
+            onSaveMetadata = { meta ->
+                val db = com.example.aura.data.local.database.AuraDatabase.getInstance(context)
+                val editor = com.example.aura.data.metadata.MetadataEditor(context, db.songDao())
+                editor.editMetadata(song.id, meta)
+            }
+        )
     }
 
     if (showPlaylistPicker) {
@@ -129,11 +169,81 @@ fun SongContextMenuBottomSheet(
         )
     }
 
+    if (showDeleteConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirmDialog = false },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.DeleteOutline,
+                        contentDescription = null,
+                        tint = Color(0xFFFF5252),
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "Delete from Device?",
+                        color = AuraTextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp
+                    )
+                }
+            },
+            text = {
+                Text(
+                    text = "Are you sure you want to permanently delete \"${song.title}\"? The file will be erased from storage.",
+                    color = AuraTextSecondary,
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteConfirmDialog = false
+                        onDismiss()
+                        if (onDeleteSong != null) {
+                            onDeleteSong()
+                        } else {
+                            coroutineScope.launch(Dispatchers.IO) {
+                                deleteSongFromDevice(context, song)
+                            }
+                        }
+                        Toast.makeText(context, "Deleted \"${song.title}\"", Toast.LENGTH_SHORT).show()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFFF5252),
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Delete", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirmDialog = false }) {
+                    Text("Cancel", color = AuraTextSecondary)
+                }
+            },
+            containerColor = AuraSurfaceBlack,
+            shape = RoundedCornerShape(20.dp)
+        )
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = AuraSurfaceContainer,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        containerColor = AuraSurfaceBlack,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(top = 12.dp, bottom = 8.dp)
+                    .width(38.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.25f))
+            )
+        }
     ) {
         Column(
             modifier = Modifier
@@ -145,19 +255,27 @@ fun SongContextMenuBottomSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 16.dp),
+                    .padding(bottom = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
-                        .size(54.dp)
+                        .size(52.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(AuraSurfaceContainerHigh),
+                        .background(AuraSurfaceBlack)
+                        .border(1.dp, AuraGlassBorderDefault, RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     if (song.artworkUri != null) {
+                        val req = remember(song.artworkUri) {
+                            ImageRequest.Builder(context)
+                                .data(song.artworkUri)
+                                .size(144, 144)
+                                .crossfade(false)
+                                .build()
+                        }
                         AsyncImage(
-                            model = song.artworkUri,
+                            model = req,
                             contentDescription = song.title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
@@ -166,7 +284,7 @@ fun SongContextMenuBottomSheet(
                         AuraFallbackArtwork(
                             modifier = Modifier.fillMaxSize(),
                             cornerRadius = 12.dp,
-                            iconSize = 26.dp
+                            iconSize = 24.dp
                         )
                     }
                 }
@@ -174,7 +292,7 @@ fun SongContextMenuBottomSheet(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = song.title,
-                        color = AuraOnSurface,
+                        color = AuraTextPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -182,25 +300,25 @@ fun SongContextMenuBottomSheet(
                     )
                     Text(
                         text = "${song.artist} • ${song.album}",
-                        color = AuraOnSurfaceVariant,
+                        color = AuraTextSecondary,
                         fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 2.dp)
                     )
-                    song.qualityBadge?.let { badge ->
+                    if (song.isLossless) {
                         Text(
-                            text = badge,
-                            color = AuraSecondary,
+                            text = "FLAC • LOSSLESS",
+                            color = Color(0xFF34D399),
                             fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(top = 2.dp)
                         )
                     }
                 }
             }
 
-            HorizontalDivider(color = AuraOutlineVariant.copy(alpha = 0.4f))
+            HorizontalDivider(color = AuraGlassBorderDefault)
             Spacer(modifier = Modifier.height(8.dp))
 
             // Action Items
@@ -242,7 +360,7 @@ fun SongContextMenuBottomSheet(
             ContextMenuItem(
                 icon = if (song.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                 title = if (song.isFavorite) "Remove from Favorites" else "Add to Favorites",
-                tint = if (song.isFavorite) AuraPrimary else AuraOnSurfaceVariant,
+                tint = if (song.isFavorite) currentAccent else AuraTextSecondary,
                 onClick = {
                     onToggleFavorite()
                     onDismiss()
@@ -258,15 +376,80 @@ fun SongContextMenuBottomSheet(
             )
 
             ContextMenuItem(
+                icon = Icons.Default.Edit,
+                title = "Edit Tags & Metadata",
+                onClick = {
+                    showMetadataEditor = true
+                }
+            )
+
+            ContextMenuItem(
+                icon = Icons.Default.Share,
+                title = "Share Music Card",
+                onClick = {
+                    coroutineScope.launch {
+                        com.example.aura.ui.moments.MomentCardBitmapRenderer.renderAndShareTrackCard(context, song)
+                    }
+                    onDismiss()
+                }
+            )
+
+            ContextMenuItem(
                 icon = Icons.Default.VisibilityOff,
                 title = "Hide from Library",
-                tint = AuraOnSurfaceVariant,
+                tint = AuraTextTertiary,
                 onClick = {
                     showHideDialog = true
                 }
             )
+
+            ContextMenuItem(
+                icon = Icons.Default.DeleteOutline,
+                title = "Delete Song from Device",
+                tint = Color(0xFFFF5252),
+                onClick = {
+                    showDeleteConfirmDialog = true
+                }
+            )
         }
     }
+}
+
+/**
+ * Removes a song permanently: deletes the file, room record, media store entry,
+ * and downloaded queue entry if applicable.
+ */
+suspend fun deleteSongFromDevice(context: android.content.Context, song: Song) {
+    val filePath = song.filePath
+    if (!filePath.isNullOrBlank()) {
+        try {
+            val file = File(filePath)
+            if (file.exists()) {
+                file.delete()
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("SongContextMenu", "Failed to delete file: $filePath", e)
+        }
+
+        try {
+            MediaScannerConnection.scanFile(context, arrayOf(filePath), null, null)
+        } catch (_: Exception) {}
+    }
+
+    try {
+        val db = com.example.aura.data.local.database.AuraDatabase.getInstance(context)
+        db.songDao().deleteSongById(song.id)
+        if (!filePath.isNullOrBlank()) {
+            val fileUri = android.net.Uri.fromFile(File(filePath)).toString()
+            db.songDao().deleteSongsByUriPrefix(fileUri)
+        }
+    } catch (e: Exception) {
+        android.util.Log.e("SongContextMenu", "Failed to delete from Room", e)
+    }
+
+    try {
+        com.example.aura.data.download.AuraDownloadEngine.getInstance(context).deleteDownloadedSong(song.id)
+    } catch (_: Exception) {}
 }
 
 @Composable
@@ -303,8 +486,9 @@ fun HideFromLibraryDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(24.dp))
-                .background(AuraSurfaceContainer)
-                .padding(20.dp)
+                .background(AuraSurfaceBlack)
+                .border(1.dp, AuraGlassBorderDefault, RoundedCornerShape(24.dp))
+                .padding(22.dp)
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
@@ -316,13 +500,13 @@ fun HideFromLibraryDialog(
                         Icon(
                             imageVector = Icons.Default.VisibilityOff,
                             contentDescription = "Hide from Library",
-                            tint = AuraPrimary,
+                            tint = LocalAuraAccent.current,
                             modifier = Modifier.size(24.dp)
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
                             text = "Hide from Library",
-                            color = AuraOnSurface,
+                            color = AuraTextPrimary,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -331,7 +515,7 @@ fun HideFromLibraryDialog(
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Close",
-                            tint = AuraOnSurfaceVariant,
+                            tint = AuraTextSecondary,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -340,8 +524,8 @@ fun HideFromLibraryDialog(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 Text(
-                    text = "Hidden items won't appear in AURA. Files remain untouched on device storage and can be restored anytime in Settings → Library → Excluded Items.",
-                    color = AuraOnSurfaceVariant,
+                    text = "Hidden items won't appear in VINOR. Files remain untouched on device storage and can be restored anytime in Settings.",
+                    color = AuraTextSecondary,
                     fontSize = 12.sp,
                     lineHeight = 16.sp
                 )
@@ -388,32 +572,34 @@ private fun HideOptionCard(
     subtitle: String,
     onClick: () -> Unit
 ) {
+    val currentAccent = LocalAuraAccent.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(AuraSurfaceContainerHigh)
-            .clickable(onClick = onClick)
+            .background(AuraGlassSurfaceDefault)
+            .border(1.dp, AuraGlassBorderDefault, RoundedCornerShape(14.dp))
+            .auraPressable(pressedScale = 0.98f, onClick = onClick)
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             imageVector = icon,
             contentDescription = title,
-            tint = AuraPrimary,
-            modifier = Modifier.size(24.dp)
+            tint = currentAccent,
+            modifier = Modifier.size(22.dp)
         )
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                color = AuraOnSurface,
+                color = AuraTextPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
                 text = subtitle,
-                color = AuraOnSurfaceVariant,
+                color = AuraTextSecondary,
                 fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -422,32 +608,32 @@ private fun HideOptionCard(
     }
 }
 
-
 @Composable
 private fun ContextMenuItem(
     icon: ImageVector,
     title: String,
-    tint: androidx.compose.ui.graphics.Color = AuraOnSurfaceVariant,
+    tint: Color = AuraTextSecondary,
     onClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 13.dp),
+            .background(Color.Transparent)
+            .auraPressable(pressedScale = 0.98f, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             imageVector = icon,
             contentDescription = title,
             tint = tint,
-            modifier = Modifier.size(22.dp)
+            modifier = Modifier.size(20.dp)
         )
-        Spacer(modifier = Modifier.width(16.dp))
+        Spacer(modifier = Modifier.width(14.dp))
         Text(
             text = title,
-            color = AuraOnSurface,
+            color = if (tint == Color(0xFFFF5252)) Color(0xFFFF5252) else AuraTextPrimary,
             fontSize = 14.sp,
             fontWeight = FontWeight.Medium
         )

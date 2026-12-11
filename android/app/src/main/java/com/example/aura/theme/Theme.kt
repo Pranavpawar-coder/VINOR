@@ -60,30 +60,30 @@ data class AuraColorScheme(
     val glassSurface: Color,
     val glassBorder: Color,
     val scrim: Color,
-    val deepBlack: Color = Color(0xFF050505),
-    val softBlack: Color = Color(0xFF090909),
-    val surfaceBlack: Color = Color(0xFF101010),
-    val textPrimary: Color = Color(0xFFFFFFFF),
-    val textSecondary: Color = Color(0xB3FFFFFF),
-    val textTertiary: Color = Color(0x80FFFFFF),
-    val textDisabled: Color = Color(0x4DFFFFFF),
-    val glassHighlight: Color = Color(0x24FFFFFF)
+    val deepBlack: Color = Color(0xFF090909),
+    val softBlack: Color = Color(0xFF121212),
+    val surfaceBlack: Color = Color(0xFF191416),
+    val textPrimary: Color = Color(0xFFF5F1F1),
+    val textSecondary: Color = Color(0xFFAAA0A2),
+    val textTertiary: Color = Color(0xFF777174),
+    val textDisabled: Color = Color(0x4D777174),
+    val glassHighlight: Color = Color(0x2ED5D0D0)
 )
 
 fun createAuraDarkColors(accent: Color, isDeepBlack: Boolean = false) = AuraColorScheme(
     isDark = true,
     surface = if (isDeepBlack) Color(0xFF000000) else Color(0xFF090909),
-    surfaceDim = if (isDeepBlack) Color(0xFF000000) else Color(0xFF050505),
-    surfaceBright = Color(0xFF1E1E1E),
-    surfaceContainerLowest = if (isDeepBlack) Color(0xFF000000) else Color(0xFF050505),
+    surfaceDim = if (isDeepBlack) Color(0xFF000000) else Color(0xFF070707),
+    surfaceBright = Color(0xFF191416),
+    surfaceContainerLowest = if (isDeepBlack) Color(0xFF000000) else Color(0xFF070707),
     surfaceContainerLow = if (isDeepBlack) Color(0xFF050505) else Color(0xFF090909),
-    surfaceContainer = if (isDeepBlack) Color(0xFF0A0A0A) else Color(0xFF101010),
-    surfaceContainerHigh = if (isDeepBlack) Color(0xFF101010) else Color(0xFF151515),
-    surfaceContainerHighest = if (isDeepBlack) Color(0xFF161616) else Color(0xFF1C1C1C),
-    onSurface = Color(0xFFFFFFFF),
-    onSurfaceVariant = Color(0xB3FFFFFF),
-    outline = Color(0x80FFFFFF),
-    outlineVariant = Color(0x1FFFFFFF),
+    surfaceContainer = if (isDeepBlack) Color(0xFF0A0A0A) else Color(0xFF121212),
+    surfaceContainerHigh = if (isDeepBlack) Color(0xFF101010) else Color(0xFF191416),
+    surfaceContainerHighest = if (isDeepBlack) Color(0xFF161616) else Color(0xFF211619),
+    onSurface = Color(0xFFF5F1F1),
+    onSurfaceVariant = Color(0xFFAAA0A2),
+    outline = Color(0xFF35272A),
+    outlineVariant = Color(0x2E35272A),
     primary = accent,
     onPrimary = Color.White,
     primaryContainer = accent.copy(alpha = 0.35f),
@@ -93,23 +93,23 @@ fun createAuraDarkColors(accent: Color, isDeepBlack: Boolean = false) = AuraColo
     onSecondary = Color.White,
     secondaryContainer = accent.copy(alpha = 0.2f),
     onSecondaryContainer = Color.White,
-    tertiary = Color(0xFFF6ADFF),
-    onTertiary = Color(0xFF560068),
-    tertiaryContainer = Color(0xFFDC52F9),
-    onTertiaryContainer = Color(0xFF4B005B),
+    tertiary = Color(0xFFC34A57),
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFA52B3A),
+    onTertiaryContainer = Color.White,
     error = Color(0xFFFFB4AB),
     onError = Color(0xFF690005),
-    glassSurface = Color(0x14FFFFFF),
-    glassBorder = Color(0x1EFFFFFF),
-    scrim = Color(0xCC050505),
-    deepBlack = if (isDeepBlack) Color(0xFF000000) else Color(0xFF070709),
-    softBlack = if (isDeepBlack) Color(0xFF050505) else Color(0xFF0C0C10),
-    surfaceBlack = if (isDeepBlack) Color(0xFF0A0A0A) else Color(0xFF121216),
-    textPrimary = Color(0xFFFFFFFF),
-    textSecondary = Color(0xB3FFFFFF),
-    textTertiary = Color(0x80FFFFFF),
-    textDisabled = Color(0x4DFFFFFF),
-    glassHighlight = Color(0x24FFFFFF)
+    glassSurface = Color(0xCC211619),
+    glassBorder = Color(0x6635272A),
+    scrim = Color(0xCC090909),
+    deepBlack = if (isDeepBlack) Color(0xFF000000) else Color(0xFF090909),
+    softBlack = if (isDeepBlack) Color(0xFF050505) else Color(0xFF121212),
+    surfaceBlack = if (isDeepBlack) Color(0xFF0A0A0A) else Color(0xFF191416),
+    textPrimary = Color(0xFFF5F1F1),
+    textSecondary = Color(0xFFAAA0A2),
+    textTertiary = Color(0xFF777174),
+    textDisabled = Color(0x4D777174),
+    glassHighlight = Color(0x2ED5D0D0)
 )
 
 
@@ -155,8 +155,8 @@ fun createAuraLightColors(accent: Color) = AuraColorScheme(
     glassHighlight = Color(0x30FFFFFF)
 )
 
-val LocalAuraColors = compositionLocalOf { createAuraDarkColors(Color(0xFF7C5CFC)) }
-val LocalAuraAccent = compositionLocalOf { Color(0xFF7C5CFC) }
+val LocalAuraColors = compositionLocalOf { createAuraDarkColors(Color(0xFF8B1E2D)) }
+val LocalAuraAccent = compositionLocalOf { Color(0xFF8B1E2D) }
 val LocalAuraArtworkCornerRadius = compositionLocalOf { 24.dp }
 val LocalAuraAppearance = compositionLocalOf { AppearanceSettings() }
 

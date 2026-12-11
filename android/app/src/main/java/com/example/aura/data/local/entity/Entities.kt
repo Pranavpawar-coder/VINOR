@@ -34,7 +34,13 @@ data class SongEntity(
     val sampleRate: Int = 0,
     val bitDepth: Int = 0,
     val channelCount: Int = 2,
-    val isLossless: Boolean = false
+    val isLossless: Boolean = false,
+    val composer: String? = null,
+    val discNumber: Int? = null,
+    val startOffsetMs: Long = 0L,
+    val endOffsetMs: Long? = null,
+    val isCueTrack: Boolean = false,
+    val isDatabaseOnlyMetadata: Boolean = false
 ) {
     fun toDomain(isFavorite: Boolean = false, rating: Int = 0): Song {
         return Song(
@@ -61,7 +67,13 @@ data class SongEntity(
             channelCount = channelCount,
             isLossless = isLossless,
             isFavorite = isFavorite,
-            rating = rating
+            rating = rating,
+            composer = composer,
+            discNumber = discNumber,
+            startOffsetMs = startOffsetMs,
+            endOffsetMs = endOffsetMs,
+            isCueTrack = isCueTrack,
+            isDatabaseOnlyMetadata = isDatabaseOnlyMetadata
         )
     }
 
@@ -89,7 +101,13 @@ data class SongEntity(
                 sampleRate = song.sampleRate,
                 bitDepth = song.bitDepth,
                 channelCount = song.channelCount,
-                isLossless = song.isLossless
+                isLossless = song.isLossless,
+                composer = song.composer,
+                discNumber = song.discNumber,
+                startOffsetMs = song.startOffsetMs,
+                endOffsetMs = song.endOffsetMs,
+                isCueTrack = song.isCueTrack,
+                isDatabaseOnlyMetadata = song.isDatabaseOnlyMetadata
             )
         }
     }
@@ -174,11 +192,36 @@ data class LyricsCacheEntity(
     val cachedAt: Long = System.currentTimeMillis()
 )
 
-@Entity(tableName = "listening_history")
+@Entity(
+    tableName = "listening_history",
+    indices = [
+        Index(value = ["playedAt"]),
+        Index(value = ["songId"])
+    ]
+)
 data class ListeningHistoryEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val songId: String,
     val playedAt: Long = System.currentTimeMillis(),
     val durationListenedMs: Long = 0L
 )
+
+@Entity(tableName = "moments_time_capsules")
+data class TimeCapsuleEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val periodType: String, // "DAILY" or "WEEKLY"
+    val startDate: Long,
+    val endDate: Long,
+    val totalDurationMs: Long,
+    val totalTracksPlayed: Int,
+    val topSongId: String,
+    val topSongTitle: String,
+    val topArtist: String,
+    val topAlbum: String,
+    val artworkUri: String? = null,
+    val recapJson: String,
+    val savedAt: Long = System.currentTimeMillis()
+)
+
 

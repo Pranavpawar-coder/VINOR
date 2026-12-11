@@ -81,6 +81,41 @@ class FakeSongDao : SongDao {
     override suspend fun deleteSongsByUriPrefix(prefix: String) {
         songsFlow.value = songsFlow.value.filterNot { it.mediaUri.startsWith(prefix) }
     }
+
+    override suspend fun updateMetadata(
+        id: String,
+        title: String,
+        artist: String,
+        album: String,
+        albumArtist: String?,
+        genre: String?,
+        trackNumber: Int?,
+        discNumber: Int?,
+        year: Int?,
+        composer: String?,
+        artworkUri: String?,
+        isDatabaseOnly: Boolean
+    ) {
+        songsFlow.value = songsFlow.value.map { song ->
+            if (song.id == id) {
+                song.copy(
+                    title = title,
+                    artist = artist,
+                    album = album,
+                    albumArtist = albumArtist,
+                    genre = genre,
+                    trackNumber = trackNumber,
+                    discNumber = discNumber,
+                    year = year,
+                    composer = composer,
+                    artworkUri = artworkUri,
+                    isDatabaseOnlyMetadata = isDatabaseOnly
+                )
+            } else {
+                song
+            }
+        }
+    }
 }
 
 class FakeFavoriteDao : FavoriteDao {

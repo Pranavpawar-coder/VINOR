@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+
+    <!-- Matte Vinyl Record Body (radius 22 at 24,24) -->
+    <path
+        android:fillColor="#151515"
+        android:strokeColor="#2C2C2E"
+        android:strokeWidth="0.8"
+        android:pathData="M24,2 A22,22 0 1,0 24,46 A22,22 0 1,0 24,2 Z" />
+
+    <!-- Concentric Grooves -->
+    <path
+        android:strokeColor="#33FFFFFF"
+        android:strokeWidth="0.5"
+        android:pathData="M24,5 A19,19 0 1,0 24,43 A19,19 0 1,0 24,5 Z" />
+
+    <path
+        android:strokeColor="#24FFFFFF"
+        android:strokeWidth="0.5"
+        android:pathData="M24,8 A16,16 0 1,0 24,40 A16,16 0 1,0 24,8 Z" />
+
+    <path
+        android:strokeColor="#2EFFFFFF"
+        android:strokeWidth="0.5"
+        android:pathData="M24,11 A13,13 0 1,0 24,37 A13,13 0 1,0 24,11 Z" />
+
+    <!-- Deep Crimson Vinyl Center Label (radius 8.5) -->
+    <path
+        android:fillColor="#8B1E2D"
+        android:strokeColor="#A52B3A"
+        android:strokeWidth="0.8"
+        android:pathData="M24,15.5 A8.5,8.5 0 1,0 24,32.5 A8.5,8.5 0 1,0 24,15.5 Z" />
+
+    <!-- Brushed Silver Spindle Hub -->
+    <path
+        android:fillColor="#090909"
+        android:strokeColor="#D5D0D0"
+        android:strokeWidth="0.6"
+        android:pathData="M24,21 A3,3 0 1,0 24,27 A3,3 0 1,0 24,21 Z" />
+
+    <!-- Center Spindle Hole -->
+    <path
+        android:fillColor="#F5F1F1"
+        android:pathData="M24,22.8 A1.2,1.2 0 1,0 24,25.2 A1.2,1.2 0 1,0 24,22.8 Z" />
+</vector>
+

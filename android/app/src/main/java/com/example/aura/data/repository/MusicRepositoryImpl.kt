@@ -20,12 +20,15 @@ import com.example.aura.data.local.dao.QueueDao
 import com.example.aura.data.local.dao.RecentlyPlayedDao
 import com.example.aura.data.local.dao.SongDao
 import com.example.aura.data.local.dao.SongRatingDao
+import com.example.aura.data.local.dao.TimeCapsuleDao
 import com.example.aura.data.local.entity.FavoriteEntity
+import com.example.aura.data.local.entity.ListeningHistoryEntity
 import com.example.aura.data.local.entity.MusicFolderEntity
 import com.example.aura.data.local.entity.QueueEntity
 import com.example.aura.data.local.entity.RecentlyPlayedEntity
 import com.example.aura.data.local.entity.SongEntity
 import com.example.aura.data.local.entity.SongRatingEntity
+import com.example.aura.data.local.entity.TimeCapsuleEntity
 import com.example.aura.data.lyrics.LyricsManager
 import com.example.aura.data.metadata.MetadataEditor
 import com.example.aura.data.stats.StatisticsEngine
@@ -70,7 +73,12 @@ data class DiscoveredTrack(
     val dateAdded: Long = 0L,
     val mimeType: String? = null,
     val fileSize: Long = 0L,
-    val fallbackAlbum: String? = null
+    val fallbackAlbum: String? = null,
+    val composer: String? = null,
+    val discNumber: Int? = null,
+    val startOffsetMs: Long = 0L,
+    val endOffsetMs: Long? = null,
+    val isCueTrack: Boolean = false
 )
 
 data class DatabaseIntegrityReport(
@@ -90,6 +98,7 @@ class MusicRepositoryImpl(
     private val songRatingDao: SongRatingDao? = null,
     private val lyricsCacheDao: LyricsCacheDao? = null,
     private val listeningHistoryDao: ListeningHistoryDao? = null,
+    private val timeCapsuleDao: TimeCapsuleDao? = null,
     private val userPreferences: UserPreferences = UserPreferences(context)
 ) : MusicRepository {
 
@@ -109,7 +118,16 @@ class MusicRepositoryImpl(
 
     private val backupManager by lazy {
         if (playlistDao != null && songRatingDao != null) {
-            AuraBackupManager(context, playlistDao, favoriteDao, songRatingDao)
+            AuraBackupManager(
+                context = context,
+                playlistDao = playlistDao,
+                favoriteDao = favoriteDao,
+                songRatingDao = songRatingDao,
+                listeningHistoryDao = listeningHistoryDao,
+                timeCapsuleDao = timeCapsuleDao,
+                musicFolderDao = musicFolderDao,
+                userPreferences = com.example.aura.data.local.UserPreferences(context)
+            )
         } else null
     }
 
@@ -452,21 +470,65 @@ class MusicRepositoryImpl(
             if (rootDir.exists() && rootDir.isDirectory) {
                 if (filter.isFolderExcluded(rootDir.absolutePath)) return discovered
 
+                val handledMasterFiles = mutableSetOf<String>()
+                val cueFiles = mutableListOf<File>()
+
+                // Discover CUE files first
+                rootDir.walkTopDown()
+                    .onEnter { dir -> !filter.isFolderExcluded(dir.absolutePath) }
+                    .forEach { file ->
+                        if (file.isFile && file.extension.equals("cue", ignoreCase = true)) {
+                            cueFiles.add(file)
+                        }
+                    }
+
+                for (cue in cueFiles) {
+                    val parsed = com.example.aura.data.parser.CueSheetParser.parse(cue)
+                    if (parsed != null && parsed.audioFile != null && parsed.tracks.isNotEmpty()) {
+                        val masterFile = parsed.audioFile
+                        handledMasterFiles.add(masterFile.absolutePath)
+
+                        for (t in parsed.tracks) {
+                            val cueUri = Uri.parse("file://${masterFile.absolutePath}#cue_${t.trackNumber}_${t.startOffsetMs}")
+                            discovered.add(
+                                DiscoveredTrack(
+                                    uri = cueUri,
+                                    filePath = masterFile.absolutePath,
+                                    title = t.title,
+                                    artist = t.artist,
+                                    album = t.album,
+                                    albumArtist = parsed.albumArtist,
+                                    durationMs = t.durationMs,
+                                    trackNumber = t.trackNumber,
+                                    fileSize = masterFile.length(),
+                                    fallbackAlbum = parsed.album,
+                                    startOffsetMs = t.startOffsetMs,
+                                    endOffsetMs = t.endOffsetMs,
+                                    isCueTrack = true
+                                )
+                            )
+                        }
+                    }
+                }
+
+                // Discover regular audio tracks, skipping master files handled by CUE sheets
                 rootDir.walkTopDown()
                     .onEnter { dir -> !filter.isFolderExcluded(dir.absolutePath) }
                     .forEach { file ->
                         val ext = file.extension.lowercase()
                         if (file.isFile && ext in supportedExtensions && !filter.isExtensionExcluded(ext)) {
-                            if (!filter.shouldExclude(filePath = file.absolutePath, fileName = file.name, durationMs = 0L)) {
-                                discovered.add(
-                                    DiscoveredTrack(
-                                        uri = Uri.fromFile(file),
-                                        filePath = file.absolutePath,
-                                        mimeType = null,
-                                        fileSize = file.length(),
-                                        fallbackAlbum = rootDir.name.ifBlank { "Imported Folder" }
+                            if (!handledMasterFiles.contains(file.absolutePath)) {
+                                if (!filter.shouldExclude(filePath = file.absolutePath, fileName = file.name, durationMs = 0L)) {
+                                    discovered.add(
+                                        DiscoveredTrack(
+                                            uri = Uri.fromFile(file),
+                                            filePath = file.absolutePath,
+                                            mimeType = null,
+                                            fileSize = file.length(),
+                                            fallbackAlbum = rootDir.name.ifBlank { "Imported Folder" }
+                                        )
                                     )
-                                )
+                                }
                             }
                         }
                     }
@@ -669,7 +731,13 @@ class MusicRepositoryImpl(
                 sampleRate = if (techDetails.sampleRate > 0) techDetails.sampleRate else existing?.sampleRate ?: 0,
                 bitDepth = if (techDetails.bitDepth > 0) techDetails.bitDepth else existing?.bitDepth ?: 0,
                 channelCount = if (techDetails.channelCount > 0) techDetails.channelCount else existing?.channelCount ?: 2,
-                isLossless = techDetails.isLossless || (existing?.isLossless ?: false)
+                isLossless = techDetails.isLossless || (existing?.isLossless ?: false),
+                composer = existing?.composer ?: track.composer ?: techDetails.composer,
+                discNumber = existing?.discNumber ?: track.discNumber,
+                startOffsetMs = if (track.isCueTrack) track.startOffsetMs else (existing?.startOffsetMs ?: 0L),
+                endOffsetMs = if (track.isCueTrack) track.endOffsetMs else existing?.endOffsetMs,
+                isCueTrack = track.isCueTrack || (existing?.isCueTrack ?: false),
+                isDatabaseOnlyMetadata = existing?.isDatabaseOnlyMetadata ?: false
             )
 
             entitiesToUpsert.add(entity)
@@ -970,27 +1038,49 @@ class MusicRepositoryImpl(
     override fun getSmartPlaylists(): Flow<List<SmartPlaylist>> {
         val recentFlow = recentlyPlayedDao.getRecentlyPlayed()
         val mostFlow = recentlyPlayedDao.getMostPlayed()
-        return combine(getAllSongs(), recentFlow, mostFlow) { songs, recent, most ->
+        val historyFlow = listeningHistoryDao?.getAllHistory() ?: kotlinx.coroutines.flow.flowOf(emptyList())
+        return combine(getAllSongs(), recentFlow, mostFlow, historyFlow) { songs, recent, most, history ->
             val songMap = songs.associateBy { it.id }
             val now = System.currentTimeMillis()
             val thirtyDaysAgo = now - (30L * 24 * 60 * 60 * 1000)
+            val sixtyDaysAgo = now - (60L * 24 * 60 * 60 * 1000)
 
             val recentlyAdded = songs.filter { it.dateAdded >= thirtyDaysAgo }.sortedByDescending { it.dateAdded }
             val recentlyPlayedSongs = recent.mapNotNull { songMap[it.songId] }
             val mostPlayedSongs = most.mapNotNull { songMap[it.songId] }
-            val playedIds = (recent.map { it.songId } + most.map { it.songId }).toSet()
+            val playedIds = (recent.map { it.songId } + most.map { it.songId } + history.map { it.songId }).toSet()
             val neverPlayed = songs.filterNot { playedIds.contains(it.id) }
             val favorites = songs.filter { it.isFavorite }
-            val longTracks = songs.filter { it.durationMs > 300_000L } // > 5 minutes
+
+            // Frequently Skipped: tracks where sessions ended within 15 seconds (durationListenedMs in 1000..15000)
+            val skipCounts = history.filter { it.durationListenedMs in 1000..15000 }
+                .groupingBy { it.songId }
+                .eachCount()
+            val frequentlySkipped = skipCounts.entries
+                .sortedByDescending { it.value }
+                .mapNotNull { songMap[it.key] }
+
+            // Random Mix: dynamic pseudo-random shuffle seeded by half-day window so it remains stable during session
+            val randomSeed = now / (1000 * 60 * 60 * 6)
+            val randomMix = songs.shuffled(java.util.Random(randomSeed)).take(50.coerceAtMost(songs.size))
+
+            // Recently Discovered: songs added in last 60 days with 1 to 3 plays
+            val historyPlayCounts = history.groupingBy { it.songId }.eachCount()
+            val recentlyDiscovered = songs.filter { song ->
+                song.dateAdded >= sixtyDaysAgo && (historyPlayCounts[song.id] ?: 0) in 1..3
+            }.sortedByDescending { it.dateAdded }
+
             val highQuality = songs.filter { it.isLossless || (it.sampleRate >= 88200 || it.bitDepth >= 24) }
 
             listOf(
-                SmartPlaylist(SmartPlaylistType.RECENTLY_ADDED, recentlyAdded),
-                SmartPlaylist(SmartPlaylistType.RECENTLY_PLAYED, recentlyPlayedSongs),
                 SmartPlaylist(SmartPlaylistType.MOST_PLAYED, mostPlayedSongs),
+                SmartPlaylist(SmartPlaylistType.RECENTLY_PLAYED, recentlyPlayedSongs),
+                SmartPlaylist(SmartPlaylistType.RECENTLY_ADDED, recentlyAdded),
                 SmartPlaylist(SmartPlaylistType.NEVER_PLAYED, neverPlayed),
+                SmartPlaylist(SmartPlaylistType.FREQUENTLY_SKIPPED, frequentlySkipped),
+                SmartPlaylist(SmartPlaylistType.RANDOM_MIX, randomMix),
+                SmartPlaylist(SmartPlaylistType.RECENTLY_DISCOVERED, recentlyDiscovered),
                 SmartPlaylist(SmartPlaylistType.FAVORITES, favorites),
-                SmartPlaylist(SmartPlaylistType.LONG_TRACKS, longTracks),
                 SmartPlaylist(SmartPlaylistType.HIGH_QUALITY, highQuality)
             )
         }
@@ -1006,6 +1096,49 @@ class MusicRepositoryImpl(
         Unit
     }
 
+    override fun getListeningHistoryBetween(startTime: Long, endTime: Long): Flow<List<ListeningHistoryEntity>> {
+        return listeningHistoryDao?.getHistoryBetween(startTime, endTime) ?: kotlinx.coroutines.flow.flowOf(emptyList())
+    }
+
+    override suspend fun getListeningHistoryBetweenSync(startTime: Long, endTime: Long): List<ListeningHistoryEntity> = withContext(Dispatchers.IO) {
+        listeningHistoryDao?.getHistoryBetweenSync(startTime, endTime) ?: emptyList()
+    }
+
+    override fun getAllListeningHistory(): Flow<List<ListeningHistoryEntity>> {
+        return listeningHistoryDao?.getAllHistory() ?: kotlinx.coroutines.flow.flowOf(emptyList())
+    }
+
+    override suspend fun getAllListeningHistorySync(): List<ListeningHistoryEntity> = withContext(Dispatchers.IO) {
+        listeningHistoryDao?.getAllHistorySync() ?: emptyList()
+    }
+
+    override fun getAllTimeCapsules(): Flow<List<TimeCapsuleEntity>> {
+        return timeCapsuleDao?.getAllTimeCapsules() ?: kotlinx.coroutines.flow.flowOf(emptyList())
+    }
+
+    override suspend fun getTimeCapsuleById(id: Long): TimeCapsuleEntity? = withContext(Dispatchers.IO) {
+        timeCapsuleDao?.getTimeCapsuleById(id)
+    }
+
+    override suspend fun saveTimeCapsule(capsule: TimeCapsuleEntity): Long = withContext(Dispatchers.IO) {
+        timeCapsuleDao?.insertTimeCapsule(capsule) ?: -1L
+    }
+
+    override suspend fun deleteTimeCapsule(id: Long): Unit = withContext(Dispatchers.IO) {
+        timeCapsuleDao?.deleteTimeCapsule(id)
+    }
+
+    override suspend fun isTimeCapsuleSaved(startDate: Long, periodType: String): Boolean = withContext(Dispatchers.IO) {
+        timeCapsuleDao?.isTimeCapsuleSaved(startDate, periodType) ?: false
+    }
+
+    override suspend fun editMetadata(
+        songId: String,
+        metadata: com.example.aura.data.audio.EditableSongMetadata
+    ): com.example.aura.data.audio.MetadataSaveResult = withContext(Dispatchers.IO) {
+        metadataEditor.editMetadata(songId, metadata)
+    }
+
     override suspend fun updateSongMetadata(
         songId: String,
         title: String,
@@ -1017,6 +1150,30 @@ class MusicRepositoryImpl(
         artworkUri: String?
     ): Boolean = withContext(Dispatchers.IO) {
         metadataEditor.updateSongMetadata(songId, title, artist, album, genre, year, trackNumber, artworkUri)
+    }
+
+    override suspend fun deleteListeningHistory(id: Long): Unit = withContext(Dispatchers.IO) {
+        listeningHistoryDao?.deleteHistoryEntry(id)
+    }
+
+    override suspend fun clearAllListeningHistory(): Unit = withContext(Dispatchers.IO) {
+        listeningHistoryDao?.clearHistory()
+    }
+
+    override suspend fun saveManualLyricsText(songId: String, rawLyrics: String): LyricsState = withContext(Dispatchers.IO) {
+        val parsed = LyricsParser.parse(rawLyrics)
+        val isSync = (parsed as? LyricsState.Success)?.isSynchronized ?: false
+        lyricsCacheDao?.saveLyrics(
+            com.example.aura.data.local.entity.LyricsCacheEntity(
+                songId = songId,
+                rawLyrics = rawLyrics,
+                isSynchronized = isSync,
+                source = "MANUAL",
+                offsetMs = 0L,
+                cachedAt = System.currentTimeMillis()
+            )
+        )
+        parsed
     }
 
     override suspend fun createBackupJson(): String = withContext(Dispatchers.IO) {

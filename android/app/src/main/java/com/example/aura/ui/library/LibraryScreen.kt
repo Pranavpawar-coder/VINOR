@@ -32,6 +32,14 @@ import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.HighQuality
+import androidx.compose.material.icons.filled.MusicOff
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.TrendingUp
+import com.example.aura.domain.model.SmartPlaylist
+import com.example.aura.domain.model.SmartPlaylistType
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
@@ -64,7 +72,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.aura.domain.model.Album
 import com.example.aura.domain.model.Artist
 import com.example.aura.domain.model.FolderGroup
@@ -90,7 +100,9 @@ import com.example.aura.ui.components.AuraFallbackArtwork
 import com.example.aura.ui.components.AuraGlassButton
 import com.example.aura.ui.components.AuraGlassControl
 import com.example.aura.ui.components.AuraGlassPill
+import com.example.aura.ui.components.CreatePlaylistGlassDialog
 import com.example.aura.ui.components.SongContextMenuBottomSheet
+import com.example.aura.ui.components.SongMultiSelectionSheet
 
 import androidx.activity.compose.BackHandler
 
@@ -104,6 +116,7 @@ fun LibraryScreen(
     folderGroups: List<FolderGroup> = emptyList(),
     favorites: List<Song> = emptyList(),
     playlists: List<Playlist> = emptyList(),
+    smartPlaylists: List<SmartPlaylist> = emptyList(),
     playlistSongs: List<Song> = emptyList(),
     sortOrder: SongSortOrder = SongSortOrder.TITLE_AZ,
     isScanning: Boolean = false,
@@ -119,6 +132,9 @@ fun LibraryScreen(
     onToggleFavorite: (Song) -> Unit = {},
     onAddToPlaylist: (Playlist, Song) -> Unit = { _, _ -> },
     onCreatePlaylist: (String, Song) -> Unit = { _, _ -> },
+    onRemoveSongFromPlaylist: (Long, Song) -> Unit = { _, _ -> },
+    onAddSongsToPlaylist: (Long, List<Song>) -> Unit = { _, _ -> },
+    onCreatePlaylistWithSongs: ((String, List<Song>) -> Unit)? = null,
     onHideSong: (Song) -> Unit = {},
     onHideFolder: (String) -> Unit = {},
     onHideSimilar: (String) -> Unit = {},
@@ -133,7 +149,10 @@ fun LibraryScreen(
     var activeAlbum by remember { mutableStateOf<Album?>(null) }
     var activeArtist by remember { mutableStateOf<Artist?>(null) }
     var activeFolder by remember { mutableStateOf<FolderGroup?>(null) }
+    var showFolderExplorer by remember { mutableStateOf(false) }
     var activePlaylist by remember { mutableStateOf<Playlist?>(null) }
+    var activeSmartPlaylist by remember { mutableStateOf<SmartPlaylist?>(null) }
+    var showCreatePlaylistDialog by remember { mutableStateOf(false) }
 
     // Context Menu Target
     var menuSong by remember { mutableStateOf<Song?>(null) }
@@ -151,11 +170,15 @@ fun LibraryScreen(
     BackHandler(enabled = activeArtist != null && menuSong == null && !showSortSheet) {
         activeArtist = null
     }
-    BackHandler(enabled = activeFolder != null && menuSong == null && !showSortSheet) {
+    BackHandler(enabled = (activeFolder != null || showFolderExplorer) && menuSong == null && !showSortSheet) {
         activeFolder = null
+        showFolderExplorer = false
     }
     BackHandler(enabled = activePlaylist != null && menuSong == null && !showSortSheet) {
         activePlaylist = null
+    }
+    BackHandler(enabled = activeSmartPlaylist != null && menuSong == null && !showSortSheet) {
+        activeSmartPlaylist = null
     }
 
     LaunchedEffect(initialFilter) {
@@ -220,25 +243,41 @@ fun LibraryScreen(
         return
     }
 
-    if (activeFolder != null) {
-        val folder = activeFolder!!
-        val folderSongs = songs.filter {
-            it.filePath?.let { p -> java.io.File(p).parent } == folder.path ||
-                    (folder.path.startsWith("content://") && it.mediaUri.startsWith(folder.path))
-        }
-        FolderDetailScreen(
-            folder = folder,
-            songs = folderSongs,
+    if (activeFolder != null || showFolderExplorer) {
+        val targetPath = activeFolder?.path
+        FolderBrowserScreen(
+            allSongs = songs,
+            initialPath = targetPath,
             playlists = playlists,
-            onBack = { activeFolder = null },
+            onBack = {
+                activeFolder = null
+                showFolderExplorer = false
+            },
             onSongClick = onSongClick,
             onPlayAll = onPlayAll,
             onShuffleAll = onShuffleAll,
-            onToggleFavorite = onToggleFavorite,
             onAddToPlaylist = onAddToPlaylist,
-            onCreatePlaylist = onCreatePlaylist
+            onCreatePlaylist = onCreatePlaylist,
+            onExcludeFolder = onHideFolder
         )
         return
+    }
+
+    if (showCreatePlaylistDialog) {
+        CreatePlaylistGlassDialog(
+            allSongs = songs,
+            onDismiss = { showCreatePlaylistDialog = false },
+            onCreatePlaylist = { name, initialSongs ->
+                if (onCreatePlaylistWithSongs != null) {
+                    onCreatePlaylistWithSongs(name, initialSongs)
+                } else if (initialSongs.isNotEmpty()) {
+                    onCreatePlaylist(name, initialSongs.first())
+                } else {
+                    onNewPlaylist()
+                }
+                showCreatePlaylistDialog = false
+            }
+        )
     }
 
     if (activePlaylist != null) {
@@ -247,6 +286,7 @@ fun LibraryScreen(
             playlist = pl,
             songs = playlistSongs,
             playlists = playlists,
+            allLibrarySongs = songs,
             onBack = { activePlaylist = null },
             onDeletePlaylist = {
                 onDeletePlaylist(pl.id)
@@ -256,7 +296,7 @@ fun LibraryScreen(
             onPlayAll = onPlayAll,
             onShuffleAll = onShuffleAll,
             onToggleFavorite = onToggleFavorite,
-            onRemoveSong = { /* caller */ },
+            onRemoveSong = { s -> onRemoveSongFromPlaylist(pl.id, s) },
             onMoveSong = { from, to ->
                 val list = playlistSongs.map { it.id }.toMutableList()
                 if (from in list.indices && to in list.indices) {
@@ -264,7 +304,24 @@ fun LibraryScreen(
                     list.add(to, item)
                     onReorderPlaylist(pl.id, list)
                 }
+            },
+            onAddSongsToPlaylist = { newSongs ->
+                onAddSongsToPlaylist(pl.id, newSongs)
             }
+        )
+        return
+    }
+
+    if (activeSmartPlaylist != null) {
+        val sp = activeSmartPlaylist!!
+        SmartPlaylistDetailScreen(
+            smartPlaylist = sp,
+            playlists = playlists,
+            onBack = { activeSmartPlaylist = null },
+            onSongClick = onSongClick,
+            onPlayAll = onPlayAll,
+            onShuffleAll = onShuffleAll,
+            onToggleFavorite = onToggleFavorite
         )
         return
     }
@@ -596,13 +653,44 @@ fun LibraryScreen(
 
                     "Folders" -> {
                         item {
-                            Text(
-                                text = "Folders (${folderGroups.size})",
-                                color = AuraTextPrimary,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp)
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Folders (${folderGroups.size})",
+                                    color = AuraTextPrimary,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(currentAccent.copy(alpha = 0.15f))
+                                        .border(1.dp, currentAccent.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                                        .clickable { showFolderExplorer = true }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Folder,
+                                        contentDescription = null,
+                                        tint = currentAccent,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Tree Explorer",
+                                        color = currentAccent,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
                         }
                         items(folderGroups, key = { it.path }) { folder ->
                             Row(
@@ -634,16 +722,112 @@ fun LibraryScreen(
                     }
 
                     "Playlists" -> {
+                        if (smartPlaylists.isNotEmpty()) {
+                            item {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Smart Playlists",
+                                        color = AuraTextPrimary,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "Auto-Curated",
+                                        color = currentAccent,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(currentAccent.copy(alpha = 0.12f))
+                                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            item {
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.padding(bottom = 12.dp)
+                                ) {
+                                    items(smartPlaylists, key = { it.type.name }) { sp ->
+                                        val icon = when (sp.type) {
+                                            SmartPlaylistType.MOST_PLAYED -> Icons.Default.TrendingUp
+                                            SmartPlaylistType.RECENTLY_PLAYED -> Icons.Default.History
+                                            SmartPlaylistType.RECENTLY_ADDED -> Icons.Default.Schedule
+                                            SmartPlaylistType.NEVER_PLAYED -> Icons.Default.MusicOff
+                                            SmartPlaylistType.FREQUENTLY_SKIPPED -> Icons.Default.SkipNext
+                                            SmartPlaylistType.RANDOM_MIX -> Icons.Default.Shuffle
+                                            SmartPlaylistType.RECENTLY_DISCOVERED -> Icons.Default.AutoAwesome
+                                            SmartPlaylistType.FAVORITES -> Icons.Default.Favorite
+                                            SmartPlaylistType.HIGH_QUALITY -> Icons.Default.HighQuality
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .width(136.dp)
+                                                .height(130.dp)
+                                                .clip(RoundedCornerShape(18.dp))
+                                                .background(AuraSurfaceBlack)
+                                                .border(1.dp, AuraGlassBorderDefault, RoundedCornerShape(18.dp))
+                                                .auraPressable { activeSmartPlaylist = sp }
+                                                .padding(14.dp)
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.fillMaxSize(),
+                                                verticalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(38.dp)
+                                                        .clip(CircleShape)
+                                                        .background(currentAccent.copy(alpha = 0.14f)),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = icon,
+                                                        contentDescription = null,
+                                                        tint = currentAccent,
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                }
+                                                Column {
+                                                    Text(
+                                                        text = sp.type.displayName,
+                                                        color = AuraTextPrimary,
+                                                        fontSize = 13.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Spacer(modifier = Modifier.height(2.dp))
+                                                    Text(
+                                                        text = "${sp.trackCount} tracks",
+                                                        color = AuraTextSecondary,
+                                                        fontSize = 11.sp
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         item {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp),
+                                    .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 8.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Playlists (${playlists.size})",
+                                    text = "Your Playlists (${playlists.size})",
                                     color = AuraTextPrimary,
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold
@@ -652,7 +836,7 @@ fun LibraryScreen(
                                     modifier = Modifier
                                         .clip(CircleShape)
                                         .background(currentAccent)
-                                        .auraPressable(onClick = onNewPlaylist)
+                                        .auraPressable(onClick = { showCreatePlaylistDialog = true })
                                         .padding(horizontal = 12.dp, vertical = 6.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -811,8 +995,16 @@ private fun SongRowItem(
                 contentAlignment = Alignment.Center
             ) {
                 if (song.artworkUri != null) {
+                    val context = LocalContext.current
+                    val request = remember(song.artworkUri) {
+                        ImageRequest.Builder(context)
+                            .data(song.artworkUri)
+                            .size(150, 150)
+                            .crossfade(false)
+                            .build()
+                    }
                     AsyncImage(
-                        model = song.artworkUri,
+                        model = request,
                         contentDescription = song.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()

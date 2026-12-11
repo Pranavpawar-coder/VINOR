@@ -24,6 +24,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Headphones
@@ -241,6 +243,14 @@ fun HomeScreen(
         return
     }
 
+    val discoveryRecommendations = remember(songs, recentlyPlayed) {
+        com.example.aura.data.discovery.OfflineDiscoveryEngine.generateRecommendations(
+            allSongs = songs,
+            recentlyPlayed = emptyList(),
+            history = emptyList()
+        )
+    }
+
     LazyColumn(
         state = listState,
         modifier = modifier
@@ -279,31 +289,33 @@ fun HomeScreen(
                         )
                     }
 
-                    // Scan / Sync badge button
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(AuraGlassSurfaceDefault)
-                            .border(1.dp, AuraGlassBorderDefault, CircleShape)
-                            .auraPressable(onClick = onScanMusic)
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // Scan / Sync badge button
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(AuraGlassSurfaceDefault)
+                                .border(1.dp, AuraGlassBorderDefault, CircleShape)
+                                .auraPressable(onClick = onScanMusic)
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = "Scan",
-                                tint = AuraTextSecondary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = "Sync",
-                                color = AuraTextSecondary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = "Scan",
+                                    tint = AuraTextSecondary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "Sync",
+                                    color = AuraTextSecondary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
                 }
@@ -493,6 +505,17 @@ fun HomeScreen(
                     title = "Most Played",
                     songs = mostPlayed,
                     onSongClick = onSongClick
+                )
+            }
+        }
+
+        // Section: Offline Music Discovery (Phase 2 Feature 8)
+        for (disc in discoveryRecommendations) {
+            item(key = disc.id) {
+                OfflineDiscoveryShelf(
+                    item = disc,
+                    onSongClick = onSongClick,
+                    onPlayAll = { if (disc.songs.isNotEmpty()) onSongClick(disc.songs.first()) }
                 )
             }
         }
@@ -737,6 +760,117 @@ private fun HorizontalSongCarousel(
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = itemSong.title,
+                        color = AuraTextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = itemSong.artist,
+                        color = AuraTextSecondary,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OfflineDiscoveryShelf(
+    item: com.example.aura.data.discovery.DiscoveryItem,
+    onSongClick: (Song) -> Unit,
+    onPlayAll: () -> Unit
+) {
+    val currentAccent = LocalAuraAccent.current
+    Column(modifier = Modifier.padding(top = 22.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.AutoAwesome,
+                        contentDescription = null,
+                        tint = currentAccent,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = item.title,
+                        color = AuraTextPrimary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.3).sp
+                    )
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = item.reason,
+                    color = AuraTextSecondary,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Text(
+                text = "Offline Curated",
+                color = currentAccent,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(currentAccent.copy(alpha = 0.12f))
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            )
+        }
+
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            items(item.songs, key = { "disc_${item.id}_${it.id}" }) { itemSong ->
+                Column(
+                    modifier = Modifier
+                        .width(136.dp)
+                        .auraPressable(pressedScale = 0.96f) { onSongClick(itemSong) }
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(136.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(AuraSurfaceBlack)
+                            .border(1.dp, AuraGlassBorderDefault, RoundedCornerShape(18.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (itemSong.artworkUri != null) {
+                            AsyncImage(
+                                model = itemSong.artworkUri,
+                                contentDescription = itemSong.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            AuraFallbackArtwork(
+                                modifier = Modifier.fillMaxSize(),
+                                cornerRadius = 18.dp,
+                                iconSize = 42.dp
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
                     Text(
                         text = itemSong.title,
                         color = AuraTextPrimary,

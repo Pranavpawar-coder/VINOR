@@ -53,7 +53,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.aura.domain.model.Album
 import com.example.aura.domain.model.Artist
 import com.example.aura.domain.model.FolderGroup
@@ -97,6 +99,7 @@ fun SearchScreen(
     modifier: Modifier = Modifier
 ) {
     val currentAccent = LocalAuraAccent.current
+    val context = LocalContext.current
     var selectedCategory by remember { mutableStateOf("All") }
     var menuSong by remember { mutableStateOf<Song?>(null) }
 
@@ -336,7 +339,13 @@ fun SearchScreen(
                             ) {
                                 if (artist.artworkUri != null) {
                                     AsyncImage(
-                                        model = artist.artworkUri,
+                                        model = remember(artist.artworkUri) {
+                                            ImageRequest.Builder(context)
+                                                .data(artist.artworkUri)
+                                                .size(144, 144)
+                                                .crossfade(true)
+                                                .build()
+                                        },
                                         contentDescription = artist.name,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize()
@@ -378,7 +387,13 @@ fun SearchScreen(
                             ) {
                                 if (album.artworkUri != null) {
                                     AsyncImage(
-                                        model = album.artworkUri,
+                                        model = remember(album.artworkUri) {
+                                            ImageRequest.Builder(context)
+                                                .data(album.artworkUri)
+                                                .size(144, 144)
+                                                .crossfade(true)
+                                                .build()
+                                        },
                                         contentDescription = album.title,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize()
@@ -424,7 +439,13 @@ fun SearchScreen(
                             ) {
                                 if (song.artworkUri != null) {
                                     AsyncImage(
-                                        model = song.artworkUri,
+                                        model = remember(song.artworkUri) {
+                                            ImageRequest.Builder(context)
+                                                .data(song.artworkUri)
+                                                .size(144, 144)
+                                                .crossfade(true)
+                                                .build()
+                                        },
                                         contentDescription = song.title,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize()

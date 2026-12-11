@@ -7,6 +7,7 @@ import com.example.aura.data.cloud.LosslessStreamResolver
 import com.example.aura.data.cloud.SpotifyMetadataResolver
 import com.example.aura.domain.model.cloud.AudioQuality
 import com.example.aura.domain.model.cloud.CloudTrack
+import com.example.aura.domain.model.cloud.DownloadServer
 import com.example.aura.domain.model.cloud.DownloadStatus
 import com.example.aura.domain.model.cloud.DownloadTask
 import com.example.aura.domain.repository.MusicRepository
@@ -38,7 +39,22 @@ class AuraDownloadEngine(
 ) {
     private val scope = CoroutineScope(Dispatchers.IO + Job())
     private val metadataResolver = SpotifyMetadataResolver()
-    val streamResolver = LosslessStreamResolver()
+    val extensionManager = com.example.aura.data.extension.MornyeExtensionManager.getInstance(context)
+    val extensionRuntime = com.example.aura.data.extension.MornyeExtensionRuntime(context, extensionManager)
+    val streamResolver = LosslessStreamResolver(
+        extensionRuntime = extensionRuntime,
+        extensionManager = extensionManager
+    )
+
+    init {
+        scope.launch {
+            try {
+                extensionManager.initialize()
+            } catch (e: Exception) {
+                android.util.Log.w("AuraDownloadEngine", "Failed to initialize Mornye extensions", e)
+            }
+        }
+    }
 
     private val _tasks = MutableStateFlow<List<DownloadTask>>(emptyList())
     val tasks: StateFlow<List<DownloadTask>> = _tasks.asStateFlow()
@@ -58,14 +74,19 @@ class AuraDownloadEngine(
     }
 
     /**
-     * Enqueues a single track for download.
+     * Enqueues a single track for download with preferred server.
      */
-    fun enqueue(track: CloudTrack, quality: AudioQuality = AudioQuality.LOSSLESS_FLAC): String {
+    fun enqueue(
+        track: CloudTrack,
+        quality: AudioQuality = AudioQuality.LOSSLESS_FLAC,
+        server: DownloadServer = DownloadServer.AUTO
+    ): String {
         val taskId = "dl_${UUID.randomUUID().toString().take(8)}"
         val task = DownloadTask(
             id = taskId,
             track = track,
             targetQuality = quality,
+            preferredServer = server,
             status = DownloadStatus.QUEUED
         )
 
@@ -75,14 +96,19 @@ class AuraDownloadEngine(
     }
 
     /**
-     * Enqueues a batch of tracks (e.g. from an album or playlist).
+     * Enqueues a batch of tracks (e.g. from an album or playlist) with preferred server.
      */
-    fun enqueueAll(tracks: List<CloudTrack>, quality: AudioQuality = AudioQuality.LOSSLESS_FLAC): List<String> {
+    fun enqueueAll(
+        tracks: List<CloudTrack>,
+        quality: AudioQuality = AudioQuality.LOSSLESS_FLAC,
+        server: DownloadServer = DownloadServer.AUTO
+    ): List<String> {
         val newTasks = tracks.map { track ->
             DownloadTask(
                 id = "dl_${UUID.randomUUID().toString().take(8)}",
                 track = track,
                 targetQuality = quality,
+                preferredServer = server,
                 status = DownloadStatus.QUEUED
             )
         }
@@ -117,15 +143,83 @@ class AuraDownloadEngine(
     }
 
     /**
-     * Cancels and removes a download task.
+     * Cancels and removes a download task, cleaning up any partial files.
      */
     fun cancel(taskId: String) {
         pausedTasks.remove(taskId)
         activeJobs[taskId]?.cancel()
         activeJobs.remove(taskId)
 
+        val task = _tasks.value.firstOrNull { it.id == taskId }
+        if (task != null && !task.outputFilePath.isNullOrBlank()) {
+            try {
+                val f = File(task.outputFilePath)
+                if (f.exists()) f.delete()
+            } catch (_: Exception) {}
+        }
+
         _tasks.update { list -> list.filterNot { it.id == taskId } }
         processQueue()
+    }
+
+    /**
+     * Completely deletes a downloaded song:
+     * 1. Removes the audio file from the filesystem.
+     * 2. Removes the song record from Room database.
+     * 3. Triggers Android MediaStore rescanning to remove it from system index.
+     * 4. Removes the download task from the download manager.
+     * 5. Triggers a background scan in MusicRepository so all library views refresh immediately.
+     */
+    suspend fun deleteDownloadedSong(taskId: String): Boolean = withContext(Dispatchers.IO) {
+        val task = _tasks.value.firstOrNull { it.id == taskId } ?: return@withContext false
+
+        // Cancel job if currently active
+        activeJobs[taskId]?.cancel()
+        activeJobs.remove(taskId)
+        pausedTasks.remove(taskId)
+
+        val filePath = task.outputFilePath
+        if (!filePath.isNullOrBlank()) {
+            try {
+                val file = File(filePath)
+                if (file.exists()) {
+                    file.delete()
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("AuraDownloadEngine", "Failed to delete file: $filePath", e)
+            }
+
+            // Rescan with MediaScanner so Android MediaStore removes it
+            try {
+                MediaScannerConnection.scanFile(context, arrayOf(filePath), null, null)
+            } catch (_: Exception) {}
+
+            // Remove from Room Database
+            try {
+                val db = com.example.aura.data.local.database.AuraDatabase.getInstance(context)
+                val fileUri = android.net.Uri.fromFile(File(filePath)).toString()
+                val normSource = com.example.aura.data.audio.AudioSourceNormalizer.normalizeSource(
+                    context,
+                    android.net.Uri.fromFile(File(filePath)),
+                    filePath
+                )
+                val songId = com.example.aura.data.audio.AudioSourceNormalizer.generateStableTrackId(normSource.canonicalIdentity)
+                db.songDao().deleteSongById(songId)
+                db.songDao().deleteSongsByUriPrefix(fileUri)
+            } catch (e: Exception) {
+                android.util.Log.e("AuraDownloadEngine", "Failed to delete song from Room database", e)
+            }
+        }
+
+        // Remove task from engine state
+        _tasks.update { list -> list.filterNot { it.id == taskId } }
+
+        // Rescan device music library to immediately update all UI screens
+        try {
+            musicRepository?.scanDeviceMusic()
+        } catch (_: Exception) {}
+
+        true
     }
 
     /**
@@ -171,9 +265,16 @@ class AuraDownloadEngine(
         val taskId = task.id
         val job = scope.launch {
             try {
-                // 1. Resolve Audio Stream URL
-                updateTask(taskId) { it.copy(status = DownloadStatus.RESOLVING) }
-                val streamResult = streamResolver.resolveStreamUrl(task.track, task.targetQuality)
+                // 1. Resolve Audio Stream URL via Multi-Server System
+                updateTask(taskId) { it.copy(status = DownloadStatus.RESOLVING, errorMessage = "Searching multi-server network...") }
+                val streamResult = streamResolver.resolveStreamUrl(
+                    track = task.track,
+                    quality = task.targetQuality,
+                    preferredServer = task.preferredServer,
+                    onStatusUpdate = { serverMsg ->
+                        updateTask(taskId) { it.copy(errorMessage = serverMsg) }
+                    }
+                )
 
                 if (streamResult.isFailure) {
                     val error = streamResult.exceptionOrNull()?.message ?: "Failed to resolve stream"
@@ -183,6 +284,7 @@ class AuraDownloadEngine(
 
                 val resolved = streamResult.getOrThrow()
                 val formatExt = resolved.format.ifBlank { task.targetQuality.formatExtension }
+                updateTask(taskId) { it.copy(resolvedServer = resolved.providerName, errorMessage = null) }
 
                 // 2. Prepare Output File in /Music/Aura/
                 val musicDir = getAuraMusicDirectory()

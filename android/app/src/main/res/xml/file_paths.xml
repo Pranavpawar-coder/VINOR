@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="moments_cache" path="moments/" />
+    <cache-path name="shared_images" path="images/" />
+</paths>
+

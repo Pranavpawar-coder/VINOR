@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Outer Matte Vinyl Body (radius 33 at center 54,54) -->
+    <path
+        android:fillColor="#151515"
+        android:strokeColor="#262626"
+        android:strokeWidth="0.8"
+        android:pathData="M54,21 A33,33 0 1,0 54,87 A33,33 0 1,0 54,21 Z" />
+
+    <!-- Concentric Microgroove 1 (radius 29) -->
+    <path
+        android:strokeColor="#33FFFFFF"
+        android:strokeWidth="0.6"
+        android:pathData="M54,25 A29,29 0 1,0 54,83 A29,29 0 1,0 54,25 Z" />
+
+    <!-- Concentric Microgroove 2 (radius 25) -->
+    <path
+        android:strokeColor="#24FFFFFF"
+        android:strokeWidth="0.5"
+        android:pathData="M54,29 A25,25 0 1,0 54,79 A25,25 0 1,0 54,29 Z" />
+
+    <!-- Concentric Microgroove 3 (radius 21) -->
+    <path
+        android:strokeColor="#2EFFFFFF"
+        android:strokeWidth="0.5"
+        android:pathData="M54,33 A21,21 0 1,0 54,75 A21,21 0 1,0 54,33 Z" />
+
+    <!-- Runout Lead-in Groove (radius 17) -->
+    <path
+        android:strokeColor="#44A52B3A"
+        android:strokeWidth="0.6"
+        android:pathData="M54,37 A17,17 0 1,0 54,71 A17,17 0 1,0 54,37 Z" />
+
+    <!-- Deep Crimson Vinyl Center Label (radius 13) -->
+    <path
+        android:fillColor="#8B1E2D"
+        android:strokeColor="#A52B3A"
+        android:strokeWidth="1.0"
+        android:pathData="M54,41 A13,13 0 1,0 54,67 A13,13 0 1,0 54,41 Z" />
+
+    <!-- Inner Accent Label Ring (radius 9) -->
+    <path
+        android:strokeColor="#33D5D0D0"
+        android:strokeWidth="0.6"
+        android:pathData="M54,45 A9,9 0 1,0 54,63 A9,9 0 1,0 54,45 Z" />
+
+    <!-- Spindle Hub Ring (radius 4.5, brushed silver rim) -->
+    <path
+        android:fillColor="#090909"
+        android:strokeColor="#D5D0D0"
+        android:strokeWidth="0.8"
+        android:pathData="M54,49.5 A4.5,4.5 0 1,0 54,58.5 A4.5,4.5 0 1,0 54,49.5 Z" />
+
+    <!-- Center Spindle Center Hole (radius 2.0) -->
+    <path
+        android:fillColor="#F5F1F1"
+        android:pathData="M54,52 A2,2 0 1,0 54,56 A2,2 0 1,0 54,52 Z" />
+</vector>
+

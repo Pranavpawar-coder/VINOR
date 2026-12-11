@@ -71,6 +71,8 @@ class AuraAudioProcessor : BaseAudioProcessor() {
     private var balanceGainRight = 1.0f
 
     // Visualizer tap callback (invoked on audio thread with downsampled floats, throttled to ~30fps)
+    @Volatile
+    var isVisualizerActive: Boolean = false
     var onAudioFrameListener: ((FloatArray) -> Unit)? = null
     private val visualizerBuffer = FloatArray(128)
     private var visualizerSampleCount = 0
@@ -341,10 +343,12 @@ class AuraAudioProcessor : BaseAudioProcessor() {
             l = limOut.first
             r = limOut.second
 
-            // 9. Capture for Visualizer (downsampled & throttled to ~30fps)
-            val listener = onAudioFrameListener
-            if (listener != null && visIndex < visualizerBuffer.size && (visualizerSampleCount++ % 16 == 0)) {
-                visualizerBuffer[visIndex++] = (l + r) * 0.5f
+            // 9. Capture for Visualizer (downsampled & throttled to ~30fps, only when visualizer is visible)
+            if (isVisualizerActive) {
+                val listener = onAudioFrameListener
+                if (listener != null && visIndex < visualizerBuffer.size && (visualizerSampleCount++ % 16 == 0)) {
+                    visualizerBuffer[visIndex++] = (l + r) * 0.5f
+                }
             }
 
             // Convert back to 16-bit PCM with clamp
@@ -357,12 +361,14 @@ class AuraAudioProcessor : BaseAudioProcessor() {
 
         outputBuffer.flip()
 
-        val listener = onAudioFrameListener
-        if (listener != null && visIndex > 0) {
-            val now = System.currentTimeMillis()
-            if (now - lastVisualizerTimeMs >= 32L) {
-                lastVisualizerTimeMs = now
-                listener.invoke(visualizerBuffer.copyOf(visIndex))
+        if (isVisualizerActive) {
+            val listener = onAudioFrameListener
+            if (listener != null && visIndex > 0) {
+                val now = System.currentTimeMillis()
+                if (now - lastVisualizerTimeMs >= 32L) {
+                    lastVisualizerTimeMs = now
+                    listener.invoke(visualizerBuffer.copyOf(visIndex))
+                }
             }
         }
     }

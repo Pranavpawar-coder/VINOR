@@ -4,16 +4,22 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -50,13 +56,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import com.example.aura.theme.AuraMotion
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -68,6 +77,7 @@ import kotlinx.coroutines.launch
 import com.example.aura.ui.audiofx.AudioEffectsScreen
 import com.example.aura.ui.cloud.CloudDownloaderScreen
 import com.example.aura.ui.components.AuraHeader
+import com.example.aura.ui.components.LiquidGlassNavBar
 import com.example.aura.ui.components.MiniPlayer
 import com.example.aura.ui.home.HomeScreen
 import com.example.aura.ui.library.LibraryScreen
@@ -114,6 +124,7 @@ fun AuraApp(
     libraryViewModel: LibraryViewModel,
     cloudDownloaderViewModel: CloudDownloaderViewModel? = null,
     userPreferences: com.example.aura.data.local.UserPreferences? = null,
+    momentsViewModel: com.example.aura.ui.moments.MomentsViewModel? = null,
     modifier: Modifier = Modifier
 ) {
     var currentTab by remember { mutableStateOf<AuraScreen>(AuraScreen.Home) }
@@ -136,7 +147,22 @@ fun AuraApp(
     val queueState by playerViewModel.queueState.collectAsState()
     val lyricsState by playerViewModel.lyricsState.collectAsState()
     val effectsState by playerViewModel.audioEffectsState.collectAsState()
-    val visualizerData by playerViewModel.visualizerData.collectAsState()
+
+    val requestedTab by playerViewModel.requestedTab.collectAsState()
+    LaunchedEffect(requestedTab) {
+        when (requestedTab) {
+            "home" -> {
+                currentTab = AuraScreen.Home
+                playerViewModel.collapseToMiniPlayer()
+                playerViewModel.clearRequestedTab()
+            }
+            "library" -> {
+                currentTab = AuraScreen.Library
+                playerViewModel.collapseToMiniPlayer()
+                playerViewModel.clearRequestedTab()
+            }
+        }
+    }
     val isAudioEffectsOpen by playerViewModel.isAudioEffectsOpen.collectAsState()
     val sleepTimerSettings by playerViewModel.sleepTimerSettings.collectAsState()
 
@@ -150,6 +176,7 @@ fun AuraApp(
     val mostPlayed by libraryViewModel.mostPlayed.collectAsState()
     val recentlyAdded by libraryViewModel.recentlyAdded.collectAsState()
     val playlists by libraryViewModel.playlists.collectAsState()
+    val smartPlaylists by libraryViewModel.smartPlaylists.collectAsState()
     val selectedPlaylistSongs by libraryViewModel.selectedPlaylistSongs.collectAsState()
     val searchResults by libraryViewModel.searchResults.collectAsState()
     val globalSearchResults by libraryViewModel.globalSearchResults.collectAsState()
@@ -240,29 +267,34 @@ fun AuraApp(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(auraColors.deepBlack)
-            .then(
-                when (currentBgStyle) {
-                    "Adaptive Gradient" -> Modifier.background(
-                        Brush.verticalGradient(
-                            listOf(
-                                ambientColor,
-                                Color.Transparent,
-                                ambientColor.copy(alpha = ambientColor.alpha * 0.5f)
+            .drawBehind {
+                drawRect(auraColors.deepBlack)
+                if (!playerState.isFullPlayerOpen) {
+                    when (currentBgStyle) {
+                        "Adaptive Gradient" -> {
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    listOf(
+                                        ambientColor,
+                                        Color.Transparent,
+                                        ambientColor.copy(alpha = ambientColor.alpha * 0.5f)
+                                    )
+                                )
                             )
-                        )
-                    )
-                    "Minimal Dark" -> Modifier.background(
-                        Brush.radialGradient(
-                            listOf(
-                                activeAccent.copy(alpha = 0.04f),
-                                Color.Transparent
+                        }
+                        "Minimal Dark" -> {
+                            drawRect(
+                                brush = Brush.radialGradient(
+                                    listOf(
+                                        activeAccent.copy(alpha = 0.04f),
+                                        Color.Transparent
+                                    )
+                                )
                             )
-                        )
-                    )
-                    else -> Modifier // "Deep Black" is pure solid AuraDeepBlack
+                        }
+                    }
                 }
-            )
+            }
     ) {
         Scaffold(
             topBar = {
@@ -312,7 +344,7 @@ fun AuraApp(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "AURA needs permission to access and play audio files stored on your device.",
+                            text = "VINOR needs permission to access and play audio files stored on your device.",
                             color = AuraTextSecondary,
                             fontSize = 13.sp,
                             modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
@@ -335,8 +367,19 @@ fun AuraApp(
                         }
                     }
                 } else {
-                    when (currentTab) {
-                        AuraScreen.Home -> {
+                    AnimatedContent(
+                        targetState = currentTab,
+                        transitionSpec = {
+                            (fadeIn(animationSpec = tween(220, easing = LinearOutSlowInEasing)) +
+                             scaleIn(initialScale = 0.98f, animationSpec = tween(220, easing = LinearOutSlowInEasing)))
+                                .togetherWith(
+                                    fadeOut(animationSpec = tween(150, easing = FastOutLinearInEasing))
+                                )
+                        },
+                        label = "tab_crossfade"
+                    ) { targetScreen ->
+                        when (targetScreen) {
+                            AuraScreen.Home -> {
                             HomeScreen(
                                 songs = songs,
                                 recentlyPlayed = recentlyPlayed,
@@ -368,6 +411,7 @@ fun AuraApp(
                                 folderGroups = folderGroups,
                                 favorites = favorites,
                                 playlists = playlists,
+                                smartPlaylists = smartPlaylists,
                                 playlistSongs = selectedPlaylistSongs,
                                 sortOrder = sortOrder,
                                 isScanning = isScanning,
@@ -387,6 +431,9 @@ fun AuraApp(
                                 onToggleFavorite = { playerViewModel.toggleFavorite(it) },
                                 onAddToPlaylist = { pl, s -> libraryViewModel.addSongToPlaylist(pl.id, s) },
                                 onCreatePlaylist = { name, s -> libraryViewModel.createPlaylist(name, listOf(s)) },
+                                onRemoveSongFromPlaylist = { id, s -> libraryViewModel.removeSongFromPlaylist(id, s) },
+                                onAddSongsToPlaylist = { id, sList -> libraryViewModel.addSongsToPlaylist(id, sList) },
+                                onCreatePlaylistWithSongs = { name, sList -> libraryViewModel.createPlaylist(name, sList) },
                                 onHideSong = { libraryViewModel.hideSong(it) },
                                 onHideFolder = { libraryViewModel.hideFolder(it) },
                                 onHideSimilar = { libraryViewModel.hideSimilar(it) },
@@ -403,6 +450,7 @@ fun AuraApp(
                                 folderGroups = folderGroups,
                                 favorites = favorites,
                                 playlists = playlists,
+                                smartPlaylists = smartPlaylists,
                                 playlistSongs = selectedPlaylistSongs,
                                 sortOrder = sortOrder,
                                 isScanning = isScanning,
@@ -422,6 +470,9 @@ fun AuraApp(
                                 onToggleFavorite = { playerViewModel.toggleFavorite(it) },
                                 onAddToPlaylist = { pl, s -> libraryViewModel.addSongToPlaylist(pl.id, s) },
                                 onCreatePlaylist = { name, s -> libraryViewModel.createPlaylist(name, listOf(s)) },
+                                onRemoveSongFromPlaylist = { id, s -> libraryViewModel.removeSongFromPlaylist(id, s) },
+                                onAddSongsToPlaylist = { id, sList -> libraryViewModel.addSongsToPlaylist(id, sList) },
+                                onCreatePlaylistWithSongs = { name, sList -> libraryViewModel.createPlaylist(name, sList) },
                                 onHideSong = { libraryViewModel.hideSong(it) },
                                 onHideFolder = { libraryViewModel.hideFolder(it) },
                                 onHideSimilar = { libraryViewModel.hideSimilar(it) },
@@ -438,6 +489,7 @@ fun AuraApp(
                                 folderGroups = folderGroups,
                                 favorites = favorites,
                                 playlists = playlists,
+                                smartPlaylists = smartPlaylists,
                                 playlistSongs = selectedPlaylistSongs,
                                 sortOrder = sortOrder,
                                 isScanning = isScanning,
@@ -522,6 +574,12 @@ fun AuraApp(
                                 userPreferences = userPreferences,
                                 playbackDspSettings = effectsState.playback,
                                 onUpdatePlaybackSettings = { playerViewModel.setPlaybackSettings(it) },
+                                replayGainSettings = effectsState.replayGain,
+                                onUpdateReplayGain = { playerViewModel.setReplayGain(it) },
+                                balanceSettings = effectsState.balance,
+                                onUpdateBalance = { playerViewModel.setBalance(it) },
+                                currentPlaybackSpeed = playbackState.playbackSpeed,
+                                onUpdatePlaybackSpeed = { playerViewModel.setPlaybackSpeed(it) },
                                 onAddFolder = { libraryViewModel.addMusicFolder(it) },
                                 onRemoveFolder = { libraryViewModel.removeMusicFolder(it) },
                                 onRescanFolder = { libraryViewModel.rescanFolder(it) },
@@ -545,115 +603,105 @@ fun AuraApp(
                 }
             }
         }
+    }
 
-        // Floating Bottom Controls: Translucent Glass Mini-Player + Independent Glass Bottom Navigation Bar
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-        ) {
-            // Floating Translucent Glass Mini-Player
-            AnimatedVisibility(
-                visible = playerState.isMiniPlayerVisible,
-                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(tween(200)),
-                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(tween(200))
-            ) {
-                MiniPlayer(
-                    playbackState = playbackState,
-                    onPlayPause = { playerViewModel.togglePlayPause() },
-                    onNext = { playerViewModel.next() },
-                    onPrevious = { playerViewModel.previous() },
-                    onToggleFavorite = {
-                        playbackState.currentSong?.let { playerViewModel.toggleFavorite(it) }
-                    },
-                    onClick = { playerViewModel.openFullPlayer() },
-                    onSwipeUp = { playerViewModel.openFullPlayer() },
-                    onSwipeDown = { playerViewModel.pause() },
-                    modifier = Modifier.padding(bottom = 4.dp)
-                )
-            }
+        // Liquid Glass Folding Navigation Bar (Section 3.1 & 3.2)
+        // Dynamic scroll-driven collapse mechanism
+        val activeListState = when (currentTab) {
+            AuraScreen.Home -> homeListState
+            AuraScreen.Library -> libraryListState
+            AuraScreen.Search -> searchListState
+            AuraScreen.Playlists -> playlistsListState
+            AuraScreen.Favorites -> favoritesListState
+            AuraScreen.Settings -> settingsListState
+            else -> null
+        }
+        var isNavCollapsed by remember { mutableStateOf(false) }
+        var prevScrollOffset by remember { mutableIntStateOf(0) }
+        var prevItemIndex by remember { mutableIntStateOf(0) }
 
-            // Translucent Floating Glass Bottom Navigation Bar
-            NavigationBar(
-                containerColor = AuraSurfaceBlack.copy(alpha = 0.85f),
-                tonalElevation = 0.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
-                    .border(width = 1.dp, color = AuraGlassBorderDefault, shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
-                    .navigationBarsPadding()
-            ) {
-                val navItems = listOf(
-                    AuraScreen.Home,
-                    AuraScreen.Library,
-                    AuraScreen.Cloud,
-                    AuraScreen.Search
-                )
-                navItems.forEach { screen ->
-                    val isSelected = currentTab == screen
-                    val iconScale by animateFloatAsState(
-                        targetValue = if (isSelected) 1.15f else 1.0f,
-                        animationSpec = tween(
-                            durationMillis = AuraMotion.DurationQuick,
-                            easing = AuraMotion.CinematicEasing
-                        ),
-                        label = "nav_scale"
-                    )
-
-                    NavigationBarItem(
-                        selected = isSelected,
-                        onClick = {
-                            if (currentTab == screen) {
-                                coroutineScope.launch {
-                                    when (screen) {
-                                        AuraScreen.Home -> homeListState.animateScrollToItem(0)
-                                        AuraScreen.Library -> libraryListState.animateScrollToItem(0)
-                                        AuraScreen.Cloud -> {}
-                                        AuraScreen.Search -> searchListState.animateScrollToItem(0)
-                                        else -> {}
-                                    }
-                                }
-                            } else {
-                                currentTab = screen
-                            }
-                        },
-                        icon = {
-                            Icon(
-                                imageVector = screen.icon,
-                                contentDescription = screen.title,
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .scale(iconScale)
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = screen.title,
-                                fontSize = 11.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1
-                            )
-                        },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = activeAccent,
-                            selectedTextColor = activeAccent,
-                            unselectedIconColor = AuraTextTertiary,
-                            unselectedTextColor = AuraTextTertiary,
-                            indicatorColor = activeAccent.copy(alpha = 0.14f)
-                        )
-                    )
+        LaunchedEffect(activeListState) {
+            val state = activeListState ?: return@LaunchedEffect
+            snapshotFlow {
+                Triple(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset, state.isScrollInProgress)
+            }.collect { (currentIndex, currentOffset, isScrollInProgress) ->
+                if (isScrollInProgress) {
+                    if (currentIndex > prevItemIndex || (currentIndex == prevItemIndex && currentOffset > prevScrollOffset + 14)) {
+                        isNavCollapsed = true
+                    } else if (currentIndex < prevItemIndex || (currentIndex == prevItemIndex && currentOffset < prevScrollOffset - 14)) {
+                        isNavCollapsed = false
+                    }
                 }
+                if (currentIndex == 0 && currentOffset == 0) {
+                    isNavCollapsed = false
+                }
+                prevItemIndex = currentIndex
+                prevScrollOffset = currentOffset
             }
         }
 
-        // Fullscreen Now Playing Overlay with Cinematic Slide & Fade Animation
+        val currentNavTab = when (currentTab) {
+            AuraScreen.Home -> "home"
+            AuraScreen.Cloud -> "explore"
+            AuraScreen.Library -> "library"
+            AuraScreen.Search -> "search"
+            else -> "home"
+        }
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+        ) {
+            LiquidGlassNavBar(
+                selectedTab = currentNavTab,
+                onTabSelect = { tabKey ->
+                    when (tabKey) {
+                        "home" -> {
+                            if (currentTab == AuraScreen.Home) {
+                                coroutineScope.launch { homeListState.animateScrollToItem(0) }
+                            } else {
+                                currentTab = AuraScreen.Home
+                            }
+                        }
+                        "explore" -> {
+                            currentTab = AuraScreen.Cloud
+                        }
+                        "library" -> {
+                            if (currentTab == AuraScreen.Library) {
+                                coroutineScope.launch { libraryListState.animateScrollToItem(0) }
+                            } else {
+                                currentTab = AuraScreen.Library
+                            }
+                        }
+                    }
+                },
+                playbackState = playbackState,
+                onPlayPause = { playerViewModel.togglePlayPause() },
+                onNext = { playerViewModel.next() },
+                onPrevious = { playerViewModel.previous() },
+                onOpenFullPlayer = { playerViewModel.openFullPlayer() },
+                isCollapsed = isNavCollapsed,
+                onSearchClick = {
+                    if (currentTab == AuraScreen.Search) {
+                        coroutineScope.launch { searchListState.animateScrollToItem(0) }
+                    } else {
+                        currentTab = AuraScreen.Search
+                    }
+                },
+                positionFlow = playerViewModel.playbackPositionMs
+            )
+        }
+
+        // Fullscreen Now Playing Overlay with Apple-grade Fluid Slide & Fade Animation
         AnimatedVisibility(
             visible = playerState.isFullPlayerOpen,
             enter = slideInVertically(
                 initialOffsetY = { it },
-                animationSpec = tween(
-                    durationMillis = AuraMotion.DurationPlayerExpand,
-                    easing = AuraMotion.CinematicEasing
+                animationSpec = spring(
+                    dampingRatio = 0.88f,
+                    stiffness = Spring.StiffnessMedium
                 )
             ) + fadeIn(
                 animationSpec = tween(
@@ -664,13 +712,13 @@ fun AuraApp(
             exit = slideOutVertically(
                 targetOffsetY = { it },
                 animationSpec = tween(
-                    durationMillis = AuraMotion.DurationPlayerExpand,
+                    durationMillis = 280,
                     easing = AuraMotion.CinematicEasing
                 )
             ) + fadeOut(
                 animationSpec = tween(
-                    durationMillis = AuraMotion.DurationQuick,
-                    easing = AuraMotion.CinematicEasing
+                    durationMillis = 200,
+                    easing = FastOutLinearInEasing
                 )
             )
         ) {
@@ -680,7 +728,8 @@ fun AuraApp(
                 lyricsState = lyricsState,
                 playerState = playerState,
                 effectsState = effectsState,
-                visualizerData = visualizerData,
+                visualizerDataFlow = playerViewModel.visualizerData,
+                onSetVisualizerActive = { playerViewModel.setVisualizerActive(it) },
                 lyricsSettings = lyricsSettings,
                 onPlayPause = { playerViewModel.togglePlayPause() },
                 onNext = { playerViewModel.next() },
@@ -703,35 +752,42 @@ fun AuraApp(
                 onCancelSleepTimer = { playerViewModel.cancelSleepTimer() },
                 onAttachLyricsFile = { uri -> playerViewModel.attachManualLyrics(uri) },
                 onRefreshLyrics = { playerViewModel.refreshLyrics() },
-                onClearLyricsCache = { playerViewModel.clearLyricsCache() }
+                onClearLyricsCache = { playerViewModel.clearLyricsCache() },
+                playbackPositionMs = playerViewModel.playbackPositionMs,
+                onSetPlaybackSpeed = { playerViewModel.setPlaybackSpeed(it) },
+                onSaveQueue = {
+                    val name = "Queue - " + java.text.SimpleDateFormat("MMM d, HH:mm", java.util.Locale.getDefault()).format(java.util.Date())
+                    libraryViewModel.createPlaylist(name, queueState.songs)
+                    android.widget.Toast.makeText(context, "Queue saved to playlists", android.widget.Toast.LENGTH_SHORT).show()
+                }
             )
         }
 
-        // Fullscreen Audio Effects Overlay with Cinematic Slide & Fade Animation
+        // Fullscreen Audio Effects Overlay with Spring-Driven Slide & Fade Animation
         AnimatedVisibility(
             visible = isAudioEffectsOpen,
             enter = slideInVertically(
                 initialOffsetY = { it },
-                animationSpec = tween(
-                    durationMillis = AuraMotion.DurationBottomSheet,
-                    easing = AuraMotion.CinematicEasing
+                animationSpec = spring(
+                    dampingRatio = 0.82f,
+                    stiffness = Spring.StiffnessMediumLow
                 )
             ) + fadeIn(
                 animationSpec = tween(
-                    durationMillis = AuraMotion.DurationQuick,
-                    easing = AuraMotion.CinematicEasing
+                    durationMillis = 200,
+                    easing = LinearOutSlowInEasing
                 )
             ),
             exit = slideOutVertically(
                 targetOffsetY = { it },
-                animationSpec = tween(
-                    durationMillis = AuraMotion.DurationBottomSheet,
-                    easing = AuraMotion.CinematicEasing
+                animationSpec = spring(
+                    dampingRatio = 0.85f,
+                    stiffness = Spring.StiffnessMediumLow
                 )
             ) + fadeOut(
                 animationSpec = tween(
-                    durationMillis = AuraMotion.DurationQuick,
-                    easing = AuraMotion.CinematicEasing
+                    durationMillis = 160,
+                    easing = FastOutLinearInEasing
                 )
             )
         ) {

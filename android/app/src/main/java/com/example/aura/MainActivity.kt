@@ -43,20 +43,22 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        // Configure high-performance Coil cache to eliminate scroll jank
+        // Configure high-performance, memory-efficient Coil image loader for Helio G85 / Mali-G52
         val imageLoader = ImageLoader.Builder(this)
             .memoryCache {
                 MemoryCache.Builder(this)
-                    .maxSizePercent(0.25)
+                    .maxSizePercent(0.20)
                     .build()
             }
             .diskCache {
                 DiskCache.Builder()
                     .directory(cacheDir.resolve("coil_artwork_cache"))
-                    .maxSizeBytes(100L * 1024 * 1024)
+                    .maxSizeBytes(60L * 1024 * 1024)
                     .build()
             }
-            .crossfade(true)
+            .allowRgb565(true)
+            .bitmapFactoryMaxParallelism(4)
+            .crossfade(100)
             .build()
         Coil.setImageLoader(imageLoader)
 
@@ -72,7 +74,8 @@ class MainActivity : ComponentActivity() {
             playlistDao = database.playlistDao(),
             songRatingDao = database.songRatingDao(),
             lyricsCacheDao = database.lyricsCacheDao(),
-            listeningHistoryDao = database.listeningHistoryDao()
+            listeningHistoryDao = database.listeningHistoryDao(),
+            timeCapsuleDao = database.timeCapsuleDao()
         )
 
         val playlistRepository = PlaylistRepositoryImpl(
@@ -82,7 +85,6 @@ class MainActivity : ComponentActivity() {
 
         val playerManager = AuraPlayerSingleton.getPlayerManager(applicationContext, musicRepository)
         val userPreferences = UserPreferences(applicationContext)
-        val downloadEngine = AuraDownloadEngine.getInstance(applicationContext, musicRepository)
 
         val playerViewModel = ViewModelProvider(
             this,
@@ -111,25 +113,36 @@ class MainActivity : ComponentActivity() {
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    val downloadEngine = AuraDownloadEngine.getInstance(applicationContext, musicRepository)
                     return CloudDownloaderViewModel(downloadEngine) as T
                 }
             }
         )[CloudDownloaderViewModel::class.java]
+
+        val momentsViewModel = ViewModelProvider(
+            this,
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    return com.example.aura.ui.moments.MomentsViewModel(musicRepository) as T
+                }
+            }
+        )[com.example.aura.ui.moments.MomentsViewModel::class.java]
 
         setContent {
             val appearance by userPreferences.appearanceFlow.collectAsState(initial = AppearanceSettings())
             AuraTheme(appearance = appearance) {
                 var showSplash by remember { mutableStateOf(true) }
                 LaunchedEffect(Unit) {
-                    delay(1100L)
+                    delay(200L)
                     showSplash = false
                 }
 
                 AnimatedContent(
                     targetState = showSplash,
                     transitionSpec = {
-                        fadeIn(animationSpec = tween(400)) togetherWith
-                            fadeOut(animationSpec = tween(400))
+                        fadeIn(animationSpec = tween(220)) togetherWith
+                            fadeOut(animationSpec = tween(200))
                     },
                     label = "splash_transition"
                 ) { isSplash ->
@@ -140,7 +153,8 @@ class MainActivity : ComponentActivity() {
                             playerViewModel = playerViewModel,
                             libraryViewModel = libraryViewModel,
                             cloudDownloaderViewModel = cloudDownloaderViewModel,
-                            userPreferences = userPreferences
+                            userPreferences = userPreferences,
+                            momentsViewModel = momentsViewModel
                         )
                     }
                 }
@@ -166,6 +180,12 @@ class MainActivity : ComponentActivity() {
             intent.getBooleanExtra(com.example.aura.widget.AuraWidgetManager.EXTRA_OPEN_LYRICS, false) ||
             intent.getBooleanExtra(com.example.aura.widget.AuraWidgetManager.EXTRA_OPEN_FULL_PLAYER, false) -> {
                 activePlayerViewModel?.openFullPlayer()
+            }
+            intent.getBooleanExtra(com.example.aura.widget.AuraWidgetManager.EXTRA_OPEN_HOME, false) -> {
+                activePlayerViewModel?.navigateToTab("home")
+            }
+            intent.getBooleanExtra(com.example.aura.widget.AuraWidgetManager.EXTRA_OPEN_LIBRARY, false) -> {
+                activePlayerViewModel?.navigateToTab("library")
             }
         }
     }

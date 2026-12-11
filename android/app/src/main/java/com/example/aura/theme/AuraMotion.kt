@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -33,17 +34,17 @@ import androidx.compose.ui.platform.LocalHapticFeedback
  * so the entire application feels coherent, responsive, and commercial-grade.
  */
 object AuraMotion {
-    // Standardized Duration Tokens (ms)
-    const val DurationMicro = 150
-    const val DurationButtonPress = 100
-    const val DurationSelection = 200
-    const val DurationQuick = 250
-    const val DurationPageTransition = 300
-    const val DurationBottomSheet = 350
-    const val DurationPlayerExpand = 380
-    const val DurationArtworkTransition = 450
-    const val DurationArtworkColorTransition = 500
-    const val DurationLyricsScroll = 400
+    // Standardized Duration Tokens (ms) optimized for Helio G85 & 60Hz AMOLED responsiveness
+    const val DurationMicro = 120
+    const val DurationButtonPress = 80
+    const val DurationSelection = 160
+    const val DurationQuick = 200
+    const val DurationPageTransition = 240
+    const val DurationBottomSheet = 260
+    const val DurationPlayerExpand = 280
+    const val DurationArtworkTransition = 300
+    const val DurationArtworkColorTransition = 350
+    const val DurationLyricsScroll = 280
 
     // Premium Easing Curves
     // Smooth, cinematic, controlled with zero jarring spring bounce
@@ -61,6 +62,20 @@ object AuraMotion {
 
     fun <T> colorTween() =
         tween<T>(durationMillis = DurationArtworkColorTransition, easing = LinearOutSlowInEasing)
+
+    // BitChord Fluid Physics Tokens (design.md Section 6.1)
+    val TabSpring = androidx.compose.animation.core.spring<Float>(
+        dampingRatio = 0.82f,
+        stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
+    )
+
+    val ScrubberSpring = androidx.compose.animation.core.spring<androidx.compose.ui.unit.Dp>(
+        dampingRatio = 0.85f,
+        stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
+    )
+
+    val ArtworkScaleEasing = CubicBezierEasing(0.215f, 0.61f, 0.355f, 1.0f)
+    const val ArtworkScaleDuration = 500
 }
 
 /**
@@ -87,7 +102,10 @@ fun Modifier.auraPressable(
     )
 
     this
-        .scale(scale)
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
         .then(
             if (onClick != null) {
                 Modifier.clickable(

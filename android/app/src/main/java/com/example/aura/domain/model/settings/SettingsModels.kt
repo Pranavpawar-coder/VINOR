@@ -55,10 +55,11 @@ data class LyricsDisplaySettings(
 
 data class AppearanceSettings(
     val theme: String = "Dark", // "System", "Light", "Dark"
-    val accentColorHex: String = "#7C5CFC",
+    val accentColorHex: String = "#8B1E2D",
     val dynamicColors: Boolean = true,
     val playerArtworkCornerRadiusDp: Int = 24,
     val artworkStyle: String = "Rounded", // "Rounded", "Squircle", "Square"
+    val albumArtDisplayMode: String = "Static Frame", // "Static Frame", "Moving Disc"
     val backgroundStyle: String = "Adaptive Gradient", // "Adaptive Gradient", "Minimal Dark", "Deep Black"
     val miniPlayerStyle: String = "Standard"
 )
@@ -115,6 +116,7 @@ enum class SettingsCategory(
 ) {
     AUDIO("audio", "Audio", "EQ, bass, treble, balance, 4D, reverb, compressor, limiter, ReplayGain", "GraphicEq"),
     PLAYBACK("playback", "Playback", "Auto-play, resume, queue, shuffle, repeat, crossfade, gapless", "PlayCircle"),
+    WIDGET("widget", "Home Screen Widget", "Themes, glass styles, artwork corners, control toggles, and tap shortcuts", "Widgets"),
     LYRICS("lyrics", "Lyrics", "Sources, sync, typography, caching, manual import", "Mic"),
     BLUETOOTH("bluetooth", "Bluetooth & Devices", "Headphones, Bluetooth controls, device profiles, output behavior", "Headset"),
     APPEARANCE("appearance", "Appearance", "Theme, accent, player appearance, animations", "Palette"),

@@ -55,10 +55,26 @@ enum class DownloadStatus {
     PAUSED
 }
 
+enum class DownloadServer(
+    val id: String,
+    val displayName: String,
+    val badge: String,
+    val description: String
+) {
+    AUTO("auto", "Auto (Multi-Server)", "AUTO", "Intelligent multi-server resolution with fallback"),
+    JIOSAAVN_PRIMARY("jiosaavn_hifi", "Server 1: JioSaavn Hi-Fi", "SERVER 1", "Direct 320 kbps high-fidelity audio stream"),
+    JIOSAAVN_FAST("jiosaavn_fast", "Server 2: JioSaavn Fast CDN", "SERVER 2", "High-speed regional CDN audio stream"),
+    PIPED_NETWORK("piped", "Server 3: Piped Network", "SERVER 3", "Distributed multi-node open audio streams"),
+    INVIDIOUS_NETWORK("invidious", "Server 4: Invidious Mirrors", "SERVER 4", "Multi-mirror lossless Opus & AAC streams"),
+    GLOBAL_STREAM("global", "Server 5: Global Gateway", "SERVER 5", "Universal multi-source audio stream gateway")
+}
+
 data class DownloadTask(
     val id: String,
     val track: CloudTrack,
     val targetQuality: AudioQuality = AudioQuality.LOSSLESS_FLAC,
+    val preferredServer: DownloadServer = DownloadServer.AUTO,
+    val resolvedServer: String? = null,
     val status: DownloadStatus = DownloadStatus.QUEUED,
     val progress: Float = 0.0f,
     val downloadedBytes: Long = 0L,

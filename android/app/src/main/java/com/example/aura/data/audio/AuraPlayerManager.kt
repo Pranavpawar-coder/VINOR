@@ -48,6 +48,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -69,8 +71,13 @@ import kotlinx.coroutines.launch
  */
 class AuraPlayerManager(
     private val context: Context,
-    private val musicRepository: MusicRepository? = null
+    private var musicRepository: MusicRepository? = null
 ) {
+    val repository: MusicRepository? get() = musicRepository
+
+    fun setRepository(repo: MusicRepository) {
+        this.musicRepository = repo
+    }
     private val scope = CoroutineScope(Dispatchers.Main + Job())
     private var progressJob: Job? = null
     private var crossfadeJob: Job? = null
@@ -83,6 +90,9 @@ class AuraPlayerManager(
     private val _playbackState = MutableStateFlow(PlaybackState())
     val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
 
+    private val _playbackPositionMs = MutableStateFlow(0L)
+    val playbackPositionMs: StateFlow<Long> = _playbackPositionMs.asStateFlow()
+
     private val _queueState = MutableStateFlow(QueueState())
     val queueState: StateFlow<QueueState> = _queueState.asStateFlow()
 
@@ -94,6 +104,22 @@ class AuraPlayerManager(
 
     private var currentFavoriteIds: Set<String> = emptySet()
     var onSongChanged: ((Song) -> Unit)? = null
+
+    // Real-time listening duration tracker for AURA Moments
+    private var activeTrackId: String? = null
+    private var lastTickTimestamp: Long = 0L
+    private var accumulatedSessionDurationMs: Long = 0L
+
+    private fun commitListeningSession(songId: String? = activeTrackId) {
+        val duration = accumulatedSessionDurationMs
+        accumulatedSessionDurationMs = 0L
+        val repo = musicRepository
+        if (songId != null && duration >= 1000L && repo != null) {
+            scope.launch(Dispatchers.IO) {
+                repo.recordListeningSession(songId, duration)
+            }
+        }
+    }
 
     // Pending action queue while MediaController is connecting asynchronously
     private val pendingActions = mutableListOf<(Player) -> Unit>()
@@ -170,15 +196,34 @@ class AuraPlayerManager(
                 executePendingActions(controller)
                 wireAudioProcessorVisualizer()
                 syncDspAndHardwareEffects(_audioEffectsState.value)
+                scope.launch {
+                    val savedSpeed = userPreferences.playbackSpeedFlow.first()
+                    _playbackState.value = _playbackState.value.copy(playbackSpeed = savedSpeed)
+                    controller.playbackParameters = androidx.media3.common.PlaybackParameters(savedSpeed)
+                }
             } catch (e: Exception) {
                 android.util.Log.e("AuraPlayerManager", "Failed to connect MediaController", e)
             }
         }, ContextCompat.getMainExecutor(context))
     }
 
+    @Volatile
+    var isVisualizerActive: Boolean = false
+        private set
+
+    fun setVisualizerActive(active: Boolean) {
+        isVisualizerActive = active
+        AuraAudioService.audioProcessor?.isVisualizerActive = active
+        if (!active) {
+            _visualizerData.value = FloatArray(0)
+        }
+    }
+
     private fun wireAudioProcessorVisualizer() {
         AuraAudioService.audioProcessor?.onAudioFrameListener = { frame ->
-            _visualizerData.value = frame
+            if (isVisualizerActive) {
+                _visualizerData.value = frame
+            }
         }
     }
 
@@ -205,11 +250,21 @@ class AuraPlayerManager(
             .setAlbumTitle(song.album)
             .setArtworkUri(song.artworkUri?.let { Uri.parse(it) })
 
-        return MediaItem.Builder()
+        val builder = MediaItem.Builder()
             .setMediaId(song.id)
             .setUri(Uri.parse(song.mediaUri))
             .setMediaMetadata(metadataBuilder.build())
-            .build()
+
+        if (song.isCueTrack) {
+            val clippingBuilder = MediaItem.ClippingConfiguration.Builder()
+                .setStartPositionMs(song.startOffsetMs)
+            if (song.endOffsetMs != null && song.endOffsetMs > song.startOffsetMs) {
+                clippingBuilder.setEndPositionMs(song.endOffsetMs)
+            }
+            builder.setClippingConfiguration(clippingBuilder.build())
+        }
+
+        return builder.build()
     }
 
     private fun setupPlayerListeners(player: Player) {
@@ -235,8 +290,18 @@ class AuraPlayerManager(
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 updateStatus(if (isPlaying) PlaybackStatus.PLAYING else PlaybackStatus.PAUSED)
                 if (isPlaying) {
+                    lastTickTimestamp = android.os.SystemClock.elapsedRealtime()
                     startProgressUpdates(player)
                 } else {
+                    if (lastTickTimestamp > 0L) {
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        val delta = now - lastTickTimestamp
+                        if (delta in 100..2000) {
+                            accumulatedSessionDurationMs += delta
+                        }
+                    }
+                    commitListeningSession()
+                    lastTickTimestamp = 0L
                     stopProgressUpdates()
                 }
             }
@@ -244,6 +309,8 @@ class AuraPlayerManager(
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 android.util.Log.e("AuraPlayerManager", "Playback error: [${error.errorCodeName}] ${error.message}", error)
                 updateStatus(PlaybackStatus.ERROR)
+                commitListeningSession()
+                lastTickTimestamp = 0L
                 stopProgressUpdates()
 
                 // Graceful error recovery: advance to next playable track if in queue
@@ -259,6 +326,11 @@ class AuraPlayerManager(
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                val oldTrack = activeTrackId
+                commitListeningSession(oldTrack)
+                activeTrackId = mediaItem?.mediaId
+                lastTickTimestamp = android.os.SystemClock.elapsedRealtime()
+
                 if (sleepTimer.isEndOfSongTimerActive() && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
                     sleepTimer.cancelTimer()
                     pause()
@@ -278,6 +350,25 @@ class AuraPlayerManager(
                             currentPositionMs = 0L
                         )
 
+                        // Re-apply playback speed across track transition
+                        player.playbackParameters = androidx.media3.common.PlaybackParameters(_playbackState.value.playbackSpeed)
+
+                        // Crossfade fade-in if crossfade is enabled
+                        val crossfade = _audioEffectsState.value.playback
+                        if (crossfade.crossfadeEnabled && crossfade.crossfadeDurationSeconds > 0) {
+                            scope.launch {
+                                val steps = 8
+                                val stepDelay = ((crossfade.crossfadeDurationSeconds.coerceAtMost(3) * 500L) / steps).coerceAtLeast(15L)
+                                for (step in 1..steps) {
+                                    withPlayer { it.volume = (step.toFloat() / steps.toFloat()) }
+                                    delay(stepDelay)
+                                }
+                                withPlayer { it.volume = 1.0f }
+                            }
+                        } else {
+                            withPlayer { it.volume = 1.0f }
+                        }
+
                         // Update technical audio output info and ReplayGain for current song
                         updateSongReplayGainAndFidelity(song)
 
@@ -292,6 +383,7 @@ class AuraPlayerManager(
                 newPosition: Player.PositionInfo,
                 reason: Int
             ) {
+                lastTickTimestamp = android.os.SystemClock.elapsedRealtime()
                 updatePosition(player)
             }
 
@@ -355,26 +447,51 @@ class AuraPlayerManager(
 
     private fun updatePosition(player: Player) {
         val pos = player.currentPosition.coerceAtLeast(0L)
-        _playbackState.value = _playbackState.value.copy(currentPositionMs = pos)
+        _playbackPositionMs.value = pos
     }
 
     private fun startProgressUpdates(player: Player) {
         progressJob?.cancel()
+        lastTickTimestamp = android.os.SystemClock.elapsedRealtime()
         progressJob = scope.launch {
             var tick = 0
             while (isActive) {
-                updatePosition(player)
+                val now = android.os.SystemClock.elapsedRealtime()
+                val delta = now - lastTickTimestamp
+                lastTickTimestamp = now
+                if (delta in 50..2000) {
+                    accumulatedSessionDurationMs += delta
+                    if (accumulatedSessionDurationMs >= 10_000L) {
+                        val trackId = player.currentMediaItem?.mediaId ?: activeTrackId
+                        commitListeningSession(trackId)
+                    }
+                }
+
+                val pos = player.currentPosition.coerceAtLeast(0L)
+                _playbackPositionMs.value = pos
                 tick++
+
+                // Smooth crossfade fade-out when nearing end of track
+                val crossfade = _audioEffectsState.value.playback
+                if (crossfade.crossfadeEnabled && crossfade.crossfadeDurationSeconds > 0) {
+                    val duration = player.duration
+                    val remainingMs = duration - pos
+                    val crossfadeMs = crossfade.crossfadeDurationSeconds * 1000L
+                    if (duration > crossfadeMs * 2 && remainingMs in 100..crossfadeMs) {
+                        val fraction = (remainingMs.toFloat() / crossfadeMs.toFloat()).coerceIn(0.05f, 1.0f)
+                        withPlayer { it.volume = fraction }
+                    }
+                }
                 // Only push widget RemoteViews updates when screen is on (saves battery)
                 if (tick % 4 == 0 && isScreenOn()) {
-                    AuraWidgetManager.updateAllWidgets(context, _playbackState.value)
+                    AuraWidgetManager.updateAllWidgets(context, _playbackState.value.copy(currentPositionMs = pos))
                 }
                 if (tick % 20 == 0) { // Persist position every ~5s
                     val state = _playbackState.value
                     val songId = state.currentSong?.id
-                    if (songId != null && state.currentPositionMs > 0) {
+                    if (songId != null && pos > 0) {
                         scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                            userPreferences.saveLastPlaybackPosition(songId, state.currentPositionMs)
+                            userPreferences.saveLastPlaybackPosition(songId, pos)
                         }
                     }
                 }
@@ -387,11 +504,13 @@ class AuraPlayerManager(
         progressJob?.cancel()
         progressJob = null
         // Persist exact pause position so resume starts at the right timestamp
+        val pos = _playbackPositionMs.value
+        _playbackState.value = _playbackState.value.copy(currentPositionMs = pos)
         val state = _playbackState.value
         val songId = state.currentSong?.id
-        if (songId != null && state.currentPositionMs > 0) {
+        if (songId != null && pos > 0) {
             scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                userPreferences.saveLastPlaybackPosition(songId, state.currentPositionMs)
+                userPreferences.saveLastPlaybackPosition(songId, pos)
             }
         }
         AuraWidgetManager.updateAllWidgets(context, _playbackState.value)
@@ -479,23 +598,32 @@ class AuraPlayerManager(
             val songId = _playbackState.value.currentSong?.id
             if (songId != null) {
                 val posMs = player.currentPosition.coerceAtLeast(0L)
-                _playbackState.value = _playbackState.value.copy(currentPositionMs = posMs)
+                _playbackState.value = _playbackState.value.copy(currentPositionMs = posMs, status = PlaybackStatus.PAUSED)
                 scope.launch {
                     userPreferences.saveLastPlaybackPosition(songId, posMs)
                 }
+            } else {
+                _playbackState.value = _playbackState.value.copy(status = PlaybackStatus.PAUSED)
             }
+            AuraWidgetManager.updateAllWidgets(context, _playbackState.value)
         }
     }
 
     fun resume() {
         ensureServiceStarted()
-        withPlayer { it.play() }
+        withPlayer {
+            it.play()
+            _playbackState.value = _playbackState.value.copy(status = PlaybackStatus.PLAYING)
+            AuraWidgetManager.updateAllWidgets(context, _playbackState.value)
+        }
     }
 
     fun togglePlayPause() {
         withPlayer { player ->
             if (player.isPlaying) {
                 player.pause()
+                _playbackState.value = _playbackState.value.copy(status = PlaybackStatus.PAUSED)
+                AuraWidgetManager.updateAllWidgets(context, _playbackState.value)
             } else {
                 ensureServiceStarted()
                 if (player.mediaItemCount == 0) {
@@ -506,11 +634,20 @@ class AuraPlayerManager(
                             val song = songs.getOrElse(index) { songs.first() }
                             play(song, songs)
                         } else {
-                            player.play()
+                            val allSongs = musicRepository?.getAllSongs()?.firstOrNull() ?: emptyList()
+                            if (allSongs.isNotEmpty()) {
+                                play(allSongs.first(), allSongs)
+                            } else {
+                                player.play()
+                                _playbackState.value = _playbackState.value.copy(status = PlaybackStatus.PLAYING)
+                                AuraWidgetManager.updateAllWidgets(context, _playbackState.value)
+                            }
                         }
                     }
                 } else {
                     player.play()
+                    _playbackState.value = _playbackState.value.copy(status = PlaybackStatus.PLAYING)
+                    AuraWidgetManager.updateAllWidgets(context, _playbackState.value)
                 }
             }
         }
@@ -518,8 +655,11 @@ class AuraPlayerManager(
 
     fun seekTo(positionMs: Long) {
         withPlayer { player ->
-            player.seekTo(positionMs.coerceIn(0L, _playbackState.value.durationMs))
-            updatePosition(player)
+            val target = positionMs.coerceIn(0L, _playbackState.value.durationMs)
+            player.seekTo(target)
+            _playbackPositionMs.value = target
+            _playbackState.value = _playbackState.value.copy(currentPositionMs = target)
+            AuraWidgetManager.updateAllWidgets(context, _playbackState.value)
         }
     }
 
@@ -676,9 +816,10 @@ class AuraPlayerManager(
         val newFav = !currentFav
         val newFavIds = if (newFav) currentFavoriteIds + target.id else currentFavoriteIds - target.id
         updateFavoriteIds(newFavIds)
-        if (musicRepository != null) {
+        val repo = musicRepository
+        if (repo != null) {
             scope.launch {
-                musicRepository.toggleFavorite(target.id)
+                repo.toggleFavorite(target.id)
             }
         }
         AuraWidgetManager.updateAllWidgets(context, _playbackState.value)
@@ -691,9 +832,10 @@ class AuraPlayerManager(
 
     private fun persistCurrentQueue() {
         val q = _queueState.value
-        if (musicRepository != null && q.songs.isNotEmpty()) {
+        val repo = musicRepository
+        if (repo != null && q.songs.isNotEmpty()) {
             scope.launch(Dispatchers.IO) {
-                musicRepository.saveQueue(q.songs, q.currentIndex)
+                repo.saveQueue(q.songs, q.currentIndex)
             }
         }
     }
@@ -916,6 +1058,17 @@ class AuraPlayerManager(
         applyAudioEffectsState(_audioEffectsState.value.copy(playback = settings))
     }
 
+    fun setPlaybackSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.25f, 2.5f)
+        _playbackState.value = _playbackState.value.copy(playbackSpeed = clamped)
+        withPlayer { player ->
+            player.playbackParameters = androidx.media3.common.PlaybackParameters(clamped)
+        }
+        scope.launch {
+            userPreferences.savePlaybackSpeed(clamped)
+        }
+    }
+
     fun setSpatial4DSettings(settings: Spatial4DSettings) {
         applyAudioEffectsState(_audioEffectsState.value.copy(spatial4d = settings))
     }
@@ -947,6 +1100,7 @@ class AuraPlayerManager(
     }
 
     fun release() {
+        commitListeningSession()
         // Persist final position before tearing down
         val state = _playbackState.value
         val songId = state.currentSong?.id
@@ -970,7 +1124,14 @@ object AuraPlayerSingleton {
     private var instance: AuraPlayerManager? = null
 
     fun getPlayerManager(context: Context, musicRepository: MusicRepository? = null): AuraPlayerManager {
-        return instance ?: synchronized(this) {
+        val existing = instance
+        if (existing != null) {
+            if (existing.repository == null && musicRepository != null) {
+                existing.setRepository(musicRepository)
+            }
+            return existing
+        }
+        return synchronized(this) {
             instance ?: AuraPlayerManager(context.applicationContext, musicRepository).also { instance = it }
         }
     }

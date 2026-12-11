@@ -26,7 +26,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Album
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Folder
@@ -34,9 +35,19 @@ import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.HighQuality
+import androidx.compose.material.icons.filled.MusicOff
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
+import com.example.aura.domain.model.SmartPlaylist
+import com.example.aura.domain.model.SmartPlaylistType
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -58,6 +69,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import androidx.compose.ui.platform.LocalContext
+import com.example.aura.ui.components.SongMultiSelectionSheet
 import com.example.aura.domain.model.Album
 import com.example.aura.domain.model.Artist
 import com.example.aura.domain.model.FolderGroup
@@ -646,6 +660,7 @@ fun PlaylistDetailScreen(
     playlist: Playlist,
     songs: List<Song>,
     playlists: List<Playlist> = emptyList(),
+    allLibrarySongs: List<Song> = emptyList(),
     onBack: () -> Unit,
     onDeletePlaylist: () -> Unit,
     onSongClick: (Song) -> Unit,
@@ -654,10 +669,30 @@ fun PlaylistDetailScreen(
     onToggleFavorite: (Song) -> Unit,
     onRemoveSong: (Song) -> Unit,
     onMoveSong: (fromIndex: Int, toIndex: Int) -> Unit,
+    onAddSongsToPlaylist: (List<Song>) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val currentAccent = LocalAuraAccent.current
+    val context = LocalContext.current
     var menuSong by remember { mutableStateOf<Song?>(null) }
+    var showAddSongsSheet by remember { mutableStateOf(false) }
+
+    if (showAddSongsSheet) {
+        SongMultiSelectionSheet(
+            title = "Add to \"${playlist.name}\"",
+            allSongs = allLibrarySongs,
+            initiallySelectedIds = songs.map { it.id }.toSet(),
+            onDismiss = { showAddSongsSheet = false },
+            onConfirmSelection = { chosen ->
+                val existingIds = songs.map { it.id }.toSet()
+                val newlyAdded = chosen.filterNot { existingIds.contains(it.id) }
+                if (newlyAdded.isNotEmpty()) {
+                    onAddSongsToPlaylist(newlyAdded)
+                }
+                showAddSongsSheet = false
+            }
+        )
+    }
 
     if (menuSong != null) {
         val s = menuSong!!
@@ -670,7 +705,11 @@ fun PlaylistDetailScreen(
             onAddToQueue = {},
             onToggleFavorite = { onToggleFavorite(s) },
             onAddToPlaylist = {},
-            onCreatePlaylist = {}
+            onCreatePlaylist = {},
+            onDeleteSong = {
+                onRemoveSong(s)
+                menuSong = null
+            }
         )
     }
 
@@ -699,7 +738,7 @@ fun PlaylistDetailScreen(
                     onClick = onDeletePlaylist,
                     size = 40.dp
                 ) {
-                    Icon(imageVector = Icons.Default.Delete, contentDescription = "Delete Playlist", tint = AuraTextTertiary, modifier = Modifier.size(18.dp))
+                    Icon(imageVector = Icons.Default.DeleteOutline, contentDescription = "Delete Playlist", tint = AuraTextTertiary, modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -732,18 +771,19 @@ fun PlaylistDetailScreen(
             }
         }
 
-        // Play / Shuffle
+        // Actions: Play / Shuffle / Add Songs
         item {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                // Play All
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .height(46.dp)
                         .clip(CircleShape)
                         .background(currentAccent)
                         .clickable { if (songs.isNotEmpty()) onPlayAll(songs) },
@@ -751,14 +791,15 @@ fun PlaylistDetailScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(imageVector = Icons.Default.PlayArrow, contentDescription = "Play", tint = AuraDeepBlack, modifier = Modifier.size(20.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(text = "Play All", color = AuraDeepBlack, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(text = "Play All", color = AuraDeepBlack, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
 
+                // Shuffle
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .height(46.dp)
                         .clip(CircleShape)
                         .background(AuraGlassSurfaceDefault)
                         .border(1.dp, AuraGlassBorderDefault, CircleShape)
@@ -766,14 +807,74 @@ fun PlaylistDetailScreen(
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(imageVector = Icons.Default.Shuffle, contentDescription = "Shuffle", tint = currentAccent, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(text = "Shuffle", color = AuraTextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Icon(imageVector = Icons.Default.Shuffle, contentDescription = "Shuffle", tint = currentAccent, modifier = Modifier.size(17.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(text = "Shuffle", color = AuraTextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+
+                // Add Songs
+                Row(
+                    modifier = Modifier
+                        .weight(1.1f)
+                        .height(46.dp)
+                        .clip(CircleShape)
+                        .background(AuraGlassSurfaceDefault)
+                        .border(1.dp, AuraGlassBorderDefault, CircleShape)
+                        .clickable { showAddSongsSheet = true },
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(imageVector = Icons.Default.Add, contentDescription = "Add Songs", tint = currentAccent, modifier = Modifier.size(17.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(text = "Add Songs", color = AuraTextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
 
-        // Playlist Songs with Reordering controls
+        if (songs.isEmpty()) {
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 32.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(AuraSurfaceBlack)
+                        .border(1.dp, AuraGlassBorderDefault, RoundedCornerShape(20.dp))
+                        .padding(28.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .clip(CircleShape)
+                                .background(currentAccent.copy(alpha = 0.12f))
+                                .border(1.dp, currentAccent.copy(alpha = 0.3f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(imageVector = Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null, tint = currentAccent, modifier = Modifier.size(28.dp))
+                        }
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Text(text = "Empty Playlist", color = AuraTextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(text = "Start adding tracks from your library", color = AuraTextSecondary, fontSize = 12.sp)
+                        Spacer(modifier = Modifier.height(18.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(currentAccent)
+                                .auraPressable { showAddSongsSheet = true }
+                                .padding(horizontal = 18.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(text = "+ Add Songs Now", color = AuraDeepBlack, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Playlist Songs with Reordering and Delete controls
         itemsIndexed(songs, key = { _, s -> s.id }) { index, song ->
             Row(
                 modifier = Modifier
@@ -801,8 +902,15 @@ fun PlaylistDetailScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     if (song.artworkUri != null) {
+                        val req = remember(song.artworkUri) {
+                            ImageRequest.Builder(context)
+                                .data(song.artworkUri)
+                                .size(144, 144)
+                                .crossfade(false)
+                                .build()
+                        }
                         AsyncImage(
-                            model = song.artworkUri,
+                            model = req,
                             contentDescription = song.title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
@@ -823,7 +931,7 @@ fun PlaylistDetailScreen(
                 if (index > 0) {
                     IconButton(
                         onClick = { onMoveSong(index, index - 1) },
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(30.dp)
                     ) {
                         Icon(imageVector = Icons.Default.KeyboardArrowUp, contentDescription = "Move Up", tint = AuraTextTertiary, modifier = Modifier.size(18.dp))
                     }
@@ -831,17 +939,25 @@ fun PlaylistDetailScreen(
                 if (index < songs.size - 1) {
                     IconButton(
                         onClick = { onMoveSong(index, index + 1) },
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(30.dp)
                     ) {
                         Icon(imageVector = Icons.Default.KeyboardArrowDown, contentDescription = "Move Down", tint = AuraTextTertiary, modifier = Modifier.size(18.dp))
                     }
                 }
 
+                // Remove from Playlist Button
+                IconButton(
+                    onClick = { onRemoveSong(song) },
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Icon(imageVector = Icons.Default.DeleteOutline, contentDescription = "Remove", tint = AuraTextTertiary, modifier = Modifier.size(17.dp))
+                }
+
                 IconButton(
                     onClick = { menuSong = song },
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(30.dp)
                 ) {
-                    Icon(imageVector = Icons.Default.MoreVert, contentDescription = "Options", tint = AuraTextTertiary, modifier = Modifier.size(18.dp))
+                    Icon(imageVector = Icons.Default.MoreVert, contentDescription = "Options", tint = AuraTextTertiary, modifier = Modifier.size(17.dp))
                 }
             }
         }
@@ -857,6 +973,7 @@ private fun DetailSongRow(
     onToggleFavorite: () -> Unit
 ) {
     val currentAccent = LocalAuraAccent.current
+    val context = LocalContext.current
 
     Row(
         modifier = Modifier
@@ -884,8 +1001,15 @@ private fun DetailSongRow(
             contentAlignment = Alignment.Center
         ) {
             if (song.artworkUri != null) {
+                val req = remember(song.artworkUri) {
+                    ImageRequest.Builder(context)
+                        .data(song.artworkUri)
+                        .size(144, 144)
+                        .crossfade(false)
+                        .build()
+                }
                 AsyncImage(
-                    model = song.artworkUri,
+                    model = req,
                     contentDescription = song.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -951,5 +1075,362 @@ private fun formatTotalDuration(durationMs: Long): String {
         "${hours}h ${minutes}m"
     } else {
         "${minutes}m"
+    }
+}
+
+@Composable
+fun SmartPlaylistDetailScreen(
+    smartPlaylist: SmartPlaylist,
+    playlists: List<Playlist> = emptyList(),
+    onBack: () -> Unit,
+    onSongClick: (Song) -> Unit,
+    onPlayAll: (List<Song>) -> Unit,
+    onShuffleAll: (List<Song>) -> Unit,
+    onToggleFavorite: (Song) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val currentAccent = LocalAuraAccent.current
+    val context = LocalContext.current
+    var menuSong by remember { mutableStateOf<Song?>(null) }
+
+    if (menuSong != null) {
+        val s = menuSong!!
+        SongContextMenuBottomSheet(
+            song = s,
+            playlists = playlists,
+            onDismiss = { menuSong = null },
+            onPlay = { onSongClick(s) },
+            onPlayNext = {},
+            onAddToQueue = {},
+            onToggleFavorite = { onToggleFavorite(s) },
+            onAddToPlaylist = {},
+            onCreatePlaylist = {},
+            onDeleteSong = {
+                menuSong = null
+            }
+        )
+    }
+
+    val typeIcon = when (smartPlaylist.type) {
+        SmartPlaylistType.MOST_PLAYED -> Icons.Default.TrendingUp
+        SmartPlaylistType.RECENTLY_PLAYED -> Icons.Default.History
+        SmartPlaylistType.RECENTLY_ADDED -> Icons.Default.Schedule
+        SmartPlaylistType.NEVER_PLAYED -> Icons.Default.MusicOff
+        SmartPlaylistType.FREQUENTLY_SKIPPED -> Icons.Default.SkipNext
+        SmartPlaylistType.RANDOM_MIX -> Icons.Default.Shuffle
+        SmartPlaylistType.RECENTLY_DISCOVERED -> Icons.Default.AutoAwesome
+        SmartPlaylistType.FAVORITES -> Icons.Default.Favorite
+        SmartPlaylistType.HIGH_QUALITY -> Icons.Default.HighQuality
+    }
+
+    val totalDurationMs = remember(smartPlaylist.songs) {
+        smartPlaylist.songs.sumOf { it.durationMs }
+    }
+
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .background(AuraDeepBlack),
+        contentPadding = PaddingValues(bottom = 120.dp)
+    ) {
+        // Top Bar
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(AuraSurfaceBlack)
+                        .border(1.dp, AuraGlassBorderDefault, CircleShape)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = AuraTextPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                Text(
+                    text = "Smart Playlist",
+                    color = AuraTextSecondary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium
+                )
+
+                Spacer(modifier = Modifier.size(40.dp))
+            }
+        }
+
+        // Header Card
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(100.dp)
+                        .clip(RoundedCornerShape(26.dp))
+                        .background(AuraSurfaceBlack)
+                        .border(1.dp, AuraGlassBorderDefault, RoundedCornerShape(26.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(68.dp)
+                            .clip(CircleShape)
+                            .background(currentAccent.copy(alpha = 0.15f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = typeIcon,
+                            contentDescription = null,
+                            tint = currentAccent,
+                            modifier = Modifier.size(34.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Text(
+                    text = smartPlaylist.type.displayName,
+                    color = AuraTextPrimary,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Text(
+                    text = smartPlaylist.type.description,
+                    color = AuraTextSecondary,
+                    fontSize = 13.sp,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Text(
+                    text = "${smartPlaylist.trackCount} tracks • ${formatTotalDuration(totalDurationMs)}",
+                    color = currentAccent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                // Action Buttons
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (smartPlaylist.songs.isNotEmpty()) currentAccent else AuraSurfaceBlack)
+                            .then(
+                                if (smartPlaylist.songs.isNotEmpty()) {
+                                    Modifier.auraPressable { onPlayAll(smartPlaylist.songs) }
+                                } else {
+                                    Modifier.border(1.dp, AuraGlassBorderDefault, RoundedCornerShape(16.dp))
+                                }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.PlayArrow,
+                                contentDescription = null,
+                                tint = if (smartPlaylist.songs.isNotEmpty()) AuraDeepBlack else AuraTextTertiary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Play All",
+                                color = if (smartPlaylist.songs.isNotEmpty()) AuraDeepBlack else AuraTextTertiary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(AuraSurfaceBlack)
+                            .border(1.dp, AuraGlassBorderDefault, RoundedCornerShape(16.dp))
+                            .then(
+                                if (smartPlaylist.songs.isNotEmpty()) {
+                                    Modifier.auraPressable { onShuffleAll(smartPlaylist.songs) }
+                                } else Modifier
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Shuffle,
+                                contentDescription = null,
+                                tint = if (smartPlaylist.songs.isNotEmpty()) AuraTextPrimary else AuraTextTertiary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Shuffle",
+                                color = if (smartPlaylist.songs.isNotEmpty()) AuraTextPrimary else AuraTextTertiary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Empty state or Track List
+        if (smartPlaylist.songs.isEmpty()) {
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 24.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(AuraSurfaceBlack)
+                        .border(1.dp, AuraGlassBorderDefault, RoundedCornerShape(20.dp))
+                        .padding(28.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = typeIcon,
+                            contentDescription = null,
+                            tint = AuraTextTertiary,
+                            modifier = Modifier.size(40.dp)
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "No Tracks Found",
+                            color = AuraTextPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Tracks matching this smart criteria will automatically appear here as you listen.",
+                            color = AuraTextSecondary,
+                            fontSize = 12.sp,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                    }
+                }
+            }
+        } else {
+            itemsIndexed(smartPlaylist.songs, key = { _, song -> song.id }) { index, song ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 2.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .auraPressable(pressedScale = 0.985f) { onSongClick(song) }
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${index + 1}",
+                        color = AuraTextTertiary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.width(26.dp)
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(AuraSurfaceBlack),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (song.artworkUri != null) {
+                            val req = remember(song.artworkUri) {
+                                ImageRequest.Builder(context)
+                                    .data(song.artworkUri)
+                                    .size(132, 132)
+                                    .crossfade(false)
+                                    .build()
+                            }
+                            AsyncImage(
+                                model = req,
+                                contentDescription = song.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            AuraFallbackArtwork(
+                                modifier = Modifier.fillMaxSize(),
+                                cornerRadius = 10.dp,
+                                iconSize = 18.dp
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = song.title,
+                            color = AuraTextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "${song.artist} • ${song.formattedDuration}",
+                            color = AuraTextSecondary,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    AuraAnimatedFavoriteButton(
+                        isFavorite = song.isFavorite,
+                        onClick = { onToggleFavorite(song) },
+                        size = 32.dp,
+                        iconSize = 16.dp
+                    )
+
+                    IconButton(
+                        onClick = { menuSong = song },
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = "Options",
+                            tint = AuraTextTertiary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+        }
     }
 }

@@ -1,5 +1,5 @@
 # ============================================================
-# AURA Music Player — R8 / ProGuard Rules
+# AURA Music Player - R8 / ProGuard Rules
 # ============================================================
 
 # --- Kotlin ---
@@ -33,7 +33,18 @@
 # --- DocumentFile (SAF) ---
 -keep class androidx.documentfile.** { *; }
 
+# --- AppWidgets & RemoteViews ---
+-keep class com.example.aura.widget.** { *; }
+-keepclassmembers class com.example.aura.widget.** { *; }
+
 # --- Suppress common unresolvable references ---
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
+
+# --- Strip verbose & debug Log calls in release builds for CPU efficiency ---
+-assumenosideeffects class android.util.Log {
+    public static boolean isLoggable(java.lang.String, int);
+    public static int v(...);
+    public static int d(...);
+}

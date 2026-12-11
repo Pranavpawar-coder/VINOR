@@ -46,6 +46,10 @@ import com.example.aura.domain.model.settings.LyricsDisplaySettings
 import com.example.aura.domain.model.settings.NotificationSettings
 import com.example.aura.domain.model.settings.PlaybackBehaviorSettings
 import com.example.aura.domain.model.settings.PrivacyAndDataSettings
+import com.example.aura.domain.model.settings.WidgetCornerRadius
+import com.example.aura.domain.model.settings.WidgetCustomizationSettings
+import com.example.aura.domain.model.settings.WidgetLaunchDestination
+import com.example.aura.domain.model.settings.WidgetTheme
 import com.example.aura.domain.model.exclusion.ExcludedFolderRule
 import com.example.aura.domain.model.exclusion.FilenamePatternRule
 import com.example.aura.domain.model.exclusion.HiddenTrackItem
@@ -131,6 +135,17 @@ class UserPreferences(private val context: Context) {
     // Playback position resume (survives process death and app restart)
     private val LAST_SONG_ID = stringPreferencesKey("last_song_id")
     private val LAST_POSITION_MS = longPreferencesKey("last_position_ms")
+    private val PLAYBACK_SPEED_KEY = floatPreferencesKey("playback_speed")
+
+    val playbackSpeedFlow: Flow<Float> = context.dataStore.data.map { preferences ->
+        preferences[PLAYBACK_SPEED_KEY] ?: 1.0f
+    }
+
+    suspend fun savePlaybackSpeed(speed: Float) {
+        context.dataStore.edit { preferences ->
+            preferences[PLAYBACK_SPEED_KEY] = speed
+        }
+    }
 
     // Playback Position Persistence
     suspend fun saveLastPlaybackPosition(songId: String, positionMs: Long) {
@@ -421,6 +436,7 @@ class UserPreferences(private val context: Context) {
     private val APP_DYNAMIC_COLORS = booleanPreferencesKey("app_dynamic_colors")
     private val APP_ARTWORK_RADIUS = intPreferencesKey("app_artwork_radius")
     private val APP_ARTWORK_STYLE = stringPreferencesKey("app_artwork_style")
+    private val APP_ALBUM_ART_DISPLAY_MODE = stringPreferencesKey("app_album_art_display_mode")
     private val APP_BG_STYLE = stringPreferencesKey("app_bg_style")
 
     private val ANIM_ENABLED = booleanPreferencesKey("anim_enabled")
@@ -537,10 +553,11 @@ class UserPreferences(private val context: Context) {
     val appearanceFlow: Flow<AppearanceSettings> = context.dataStore.data.map { p ->
         AppearanceSettings(
             theme = p[THEME_KEY] ?: "Dark",
-            accentColorHex = p[APP_ACCENT_HEX] ?: "#7C5CFC",
+            accentColorHex = p[APP_ACCENT_HEX] ?: "#8B1E2D",
             dynamicColors = p[APP_DYNAMIC_COLORS] ?: true,
             playerArtworkCornerRadiusDp = p[APP_ARTWORK_RADIUS] ?: 24,
             artworkStyle = p[APP_ARTWORK_STYLE] ?: "Rounded",
+            albumArtDisplayMode = p[APP_ALBUM_ART_DISPLAY_MODE] ?: "Static Frame",
             backgroundStyle = p[APP_BG_STYLE] ?: "Adaptive Gradient",
             miniPlayerStyle = p[stringPreferencesKey("mini_player_style")] ?: "Standard"
         )
@@ -553,6 +570,7 @@ class UserPreferences(private val context: Context) {
             p[APP_DYNAMIC_COLORS] = settings.dynamicColors
             p[APP_ARTWORK_RADIUS] = settings.playerArtworkCornerRadiusDp
             p[APP_ARTWORK_STYLE] = settings.artworkStyle
+            p[APP_ALBUM_ART_DISPLAY_MODE] = settings.albumArtDisplayMode
             p[APP_BG_STYLE] = settings.backgroundStyle
         }
     }
@@ -795,5 +813,63 @@ class UserPreferences(private val context: Context) {
             filenamePatterns = mergedPatterns
         )
         updateSmartScanSettings(updated)
+    }
+
+    // ==========================================
+    // HOME SCREEN WIDGET CUSTOMIZATION
+    // ==========================================
+    private val WIDGET_THEME_KEY = stringPreferencesKey("widget_theme")
+    private val WIDGET_CORNER_RADIUS_KEY = stringPreferencesKey("widget_corner_radius")
+    private val WIDGET_SHOW_ARTWORK_KEY = booleanPreferencesKey("widget_show_artwork")
+    private val WIDGET_SHOW_TITLE_KEY = booleanPreferencesKey("widget_show_title")
+    private val WIDGET_SHOW_ARTIST_KEY = booleanPreferencesKey("widget_show_artist")
+    private val WIDGET_SHOW_PROGRESS_KEY = booleanPreferencesKey("widget_show_progress")
+    private val WIDGET_SHOW_PREVIOUS_KEY = booleanPreferencesKey("widget_show_previous")
+    private val WIDGET_SHOW_NEXT_KEY = booleanPreferencesKey("widget_show_next")
+    private val WIDGET_ACCENT_COLOR_KEY = intPreferencesKey("widget_accent_color")
+    private val WIDGET_LAUNCH_DEST_KEY = stringPreferencesKey("widget_launch_dest")
+
+    val widgetCustomizationFlow: Flow<WidgetCustomizationSettings> = context.dataStore.data.map { p ->
+        val themeName = p[WIDGET_THEME_KEY] ?: WidgetTheme.GLASS.name
+        val cornerName = p[WIDGET_CORNER_RADIUS_KEY] ?: WidgetCornerRadius.ROUNDED.name
+        val destName = p[WIDGET_LAUNCH_DEST_KEY] ?: WidgetLaunchDestination.FULL_PLAYER.name
+        val rawAccent = p[WIDGET_ACCENT_COLOR_KEY]
+        val accentColor = if (rawAccent != null && rawAccent != 0) rawAccent else null
+
+        WidgetCustomizationSettings(
+            theme = try { WidgetTheme.valueOf(themeName) } catch (_: Exception) { WidgetTheme.GLASS },
+            cornerRadius = try { WidgetCornerRadius.valueOf(cornerName) } catch (_: Exception) { WidgetCornerRadius.ROUNDED },
+            showArtwork = p[WIDGET_SHOW_ARTWORK_KEY] ?: true,
+            showTitle = p[WIDGET_SHOW_TITLE_KEY] ?: true,
+            showArtist = p[WIDGET_SHOW_ARTIST_KEY] ?: true,
+            showProgressBar = p[WIDGET_SHOW_PROGRESS_KEY] ?: true,
+            showPreviousButton = p[WIDGET_SHOW_PREVIOUS_KEY] ?: true,
+            showNextButton = p[WIDGET_SHOW_NEXT_KEY] ?: true,
+            customAccentColor = accentColor,
+            launchDestination = try { WidgetLaunchDestination.valueOf(destName) } catch (_: Exception) { WidgetLaunchDestination.FULL_PLAYER }
+        )
+    }
+
+    suspend fun getWidgetCustomizationSync(): WidgetCustomizationSettings {
+        return widgetCustomizationFlow.first()
+    }
+
+    suspend fun updateWidgetCustomization(settings: WidgetCustomizationSettings) {
+        context.dataStore.edit { p ->
+            p[WIDGET_THEME_KEY] = settings.theme.name
+            p[WIDGET_CORNER_RADIUS_KEY] = settings.cornerRadius.name
+            p[WIDGET_SHOW_ARTWORK_KEY] = settings.showArtwork
+            p[WIDGET_SHOW_TITLE_KEY] = settings.showTitle
+            p[WIDGET_SHOW_ARTIST_KEY] = settings.showArtist
+            p[WIDGET_SHOW_PROGRESS_KEY] = settings.showProgressBar
+            p[WIDGET_SHOW_PREVIOUS_KEY] = settings.showPreviousButton
+            p[WIDGET_SHOW_NEXT_KEY] = settings.showNextButton
+            if (settings.customAccentColor != null) {
+                p[WIDGET_ACCENT_COLOR_KEY] = settings.customAccentColor
+            } else {
+                p.remove(WIDGET_ACCENT_COLOR_KEY)
+            }
+            p[WIDGET_LAUNCH_DEST_KEY] = settings.launchDestination.name
+        }
     }
 }

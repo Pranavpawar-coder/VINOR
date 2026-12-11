@@ -57,22 +57,26 @@ abstract class AuraBaseWidgetProvider : AppWidgetProvider() {
 /**
  * AURA Compact 2x2 Widget
  */
-class AuraSmallWidgetProvider : AuraBaseWidgetProvider()
+open class AuraSmallWidgetProvider : AuraBaseWidgetProvider()
+class VinorSmallWidgetProvider : AuraSmallWidgetProvider()
 
 /**
  * AURA Standard Player 4x2 Widget
  */
-class AuraMediumWidgetProvider : AuraBaseWidgetProvider()
+open class AuraMediumWidgetProvider : AuraBaseWidgetProvider()
+class VinorMediumWidgetProvider : AuraMediumWidgetProvider()
 
 /**
  * AURA SoundStage 4x3 Widget
  */
-class AuraLargeWidgetProvider : AuraBaseWidgetProvider()
+open class AuraLargeWidgetProvider : AuraBaseWidgetProvider()
+class VinorLargeWidgetProvider : AuraLargeWidgetProvider()
 
 /**
  * AURA Dynamic Responsive Widget (auto-adapts between 2x2, 4x2, and 4x3)
  */
-class AuraResponsiveWidgetProvider : AuraBaseWidgetProvider()
+open class AuraResponsiveWidgetProvider : AuraBaseWidgetProvider()
+class VinorResponsiveWidgetProvider : AuraResponsiveWidgetProvider()
 
 /**
  * Dedicated BroadcastReceiver routing widget actions directly to authoritative AuraPlayerManager.

@@ -39,4 +39,30 @@
     <color name="widget_card_bg">#13171F</color>
     <color name="widget_card_border">#1D2430</color>
     <color name="widget_scrim_bottom">#CC0A0D12</color>
+    <!-- VINOR Official Color Palette -->
+    <color name="vinor_bg_main">#090909</color>
+    <color name="vinor_bg_secondary">#121212</color>
+    <color name="vinor_surface_elevated">#191416</color>
+    <color name="vinor_accent_primary">#8B1E2D</color>
+    <color name="vinor_crimson_strong">#A52B3A</color>
+    <color name="vinor_red_soft">#C34A57</color>
+    <color name="vinor_glass_surface">#211619</color>
+    <color name="vinor_text_primary">#F5F1F1</color>
+    <color name="vinor_text_secondary">#AAA0A2</color>
+    <color name="vinor_text_muted">#777174</color>
+    <color name="vinor_border">#35272A</color>
+    <color name="vinor_silver">#D5D0D0</color>
+
+    <!-- BitChord & Liquid Glass Design Tokens (VINOR Crimson) -->
+    <color name="brand_red">#A52B3A</color>
+    <color name="brand_red_glow">#C34A57</color>
+    <color name="brand_red_dark">#191416</color>
+    <color name="brand_red_pill">#8B1E2D</color>
+    <color name="liquid_glass_bg">#CC191416</color>
+    <color name="liquid_glass_border">#24FFFFFF</color>
+    <color name="liquid_glass_inner_bg">#1AFFFFFF</color>
+    <color name="liquid_glass_inner_border">#26FFFFFF</color>
+    <color name="widget_text_secondary_ios">#8E8E93</color>
+    <color name="widget_text_unsung_lyric">#73FFFFFF</color>
+    <color name="widget_text_backing_vocal">#B8FFFFFF</color>
 </resources>

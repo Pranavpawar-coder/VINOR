@@ -26,7 +26,8 @@ sealed class LyricsState {
 
 data class LyricLine(
     val timestampMs: Long,
-    val text: String
+    val text: String,
+    val translation: String? = null
 )
 
 object LyricsParser {
@@ -59,26 +60,58 @@ object LyricsParser {
                     }
                     val totalMs = minutes * 60_000L + seconds * 1_000L + millis
                     if (textOnly.isNotEmpty()) {
-                        parsedLines.add(LyricLine(timestampMs = totalMs, text = textOnly))
+                        // Check for inline bilingual separators (// or |)
+                        val (primary, trans) = if (textOnly.contains(" // ")) {
+                            val parts = textOnly.split(" // ", limit = 2)
+                            Pair(parts[0].trim(), parts[1].trim())
+                        } else if (textOnly.contains(" | ")) {
+                            val parts = textOnly.split(" | ", limit = 2)
+                            Pair(parts[0].trim(), parts[1].trim())
+                        } else {
+                            Pair(textOnly, null)
+                        }
+                        parsedLines.add(LyricLine(timestampMs = totalMs, text = primary, translation = trans))
                     }
                 }
             } else if (!trimmed.startsWith("[ti:") && !trimmed.startsWith("[ar:") && !trimmed.startsWith("[al:")) {
                 // Regular lyric line without timestamp
-                parsedLines.add(LyricLine(timestampMs = -1L, text = trimmed))
+                val (primary, trans) = if (trimmed.contains(" // ")) {
+                    val parts = trimmed.split(" // ", limit = 2)
+                    Pair(parts[0].trim(), parts[1].trim())
+                } else {
+                    Pair(trimmed, null)
+                }
+                parsedLines.add(LyricLine(timestampMs = -1L, text = primary, translation = trans))
             }
         }
 
         if (parsedLines.isEmpty()) return LyricsState.Unavailable
 
-        return if (hasTimeTags) {
+        // Post-process: merge duplicate/matching consecutive timestamps as translations
+        val mergedLines = mutableListOf<LyricLine>()
+        if (hasTimeTags) {
             val sorted = parsedLines.filter { it.timestampMs >= 0L }.sortedBy { it.timestampMs }
-            if (sorted.isNotEmpty()) {
-                LyricsState.Success(lines = sorted, isSynchronized = true, offsetMs = offsetMs)
-            } else {
-                LyricsState.Success(lines = parsedLines, isSynchronized = false, offsetMs = offsetMs)
+            var idx = 0
+            while (idx < sorted.size) {
+                val current = sorted[idx]
+                val next = sorted.getOrNull(idx + 1)
+                if (next != null && kotlin.math.abs(next.timestampMs - current.timestampMs) <= 100 && current.translation == null && next.translation == null) {
+                    // Combine into single line with translation
+                    mergedLines.add(LyricLine(timestampMs = current.timestampMs, text = current.text, translation = next.text))
+                    idx += 2
+                } else {
+                    mergedLines.add(current)
+                    idx++
+                }
             }
         } else {
-            LyricsState.Success(lines = parsedLines, isSynchronized = false, offsetMs = offsetMs)
+            mergedLines.addAll(parsedLines)
+        }
+
+        return if (hasTimeTags && mergedLines.isNotEmpty()) {
+            LyricsState.Success(lines = mergedLines, isSynchronized = true, offsetMs = offsetMs)
+        } else {
+            LyricsState.Success(lines = mergedLines, isSynchronized = false, offsetMs = offsetMs)
         }
     }
 }

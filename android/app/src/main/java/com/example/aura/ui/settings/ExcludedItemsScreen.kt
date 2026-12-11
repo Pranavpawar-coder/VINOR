@@ -230,7 +230,7 @@ fun ExcludedItemsScreen(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "Exclusions only hide audio from AURA. Files on device storage, playlists, favorites, and ratings remain completely safe and untouched.",
+                                text = "Exclusions only hide audio from VINOR. Files on device storage, playlists, favorites, and ratings remain completely safe and untouched.",
                                 color = AuraOnSurfaceVariant,
                                 fontSize = 11.sp,
                                 lineHeight = 15.sp
@@ -351,7 +351,7 @@ fun ExcludedItemsScreen(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Uncheck extensions you want AURA to ignore during scanning and playback.",
+                        text = "Uncheck extensions you want VINOR to ignore during scanning and playback.",
                         color = AuraOnSurfaceVariant,
                         fontSize = 12.sp
                     )

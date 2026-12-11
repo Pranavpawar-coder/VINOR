@@ -69,13 +69,15 @@ object AudioSourceNormalizer {
         uriString: String,
         filePath: String? = null
     ): NormalizedAudioSource {
+        val cueFragment = if (uriString.contains("#cue_")) "#" + uriString.substringAfter("#") else ""
+
         // 1. Direct or hint file path
         if (!filePath.isNullOrBlank()) {
             val normPath = canonicalizeStoragePath(filePath)
             return NormalizedAudioSource(
-                canonicalIdentity = "file://$normPath",
+                canonicalIdentity = "file://$normPath$cueFragment",
                 resolvedFilePath = normPath,
-                playbackUri = uriString.ifBlank { "file://$normPath" }
+                playbackUri = uriString.ifBlank { "file://$normPath$cueFragment" }
             )
         }
 
@@ -83,9 +85,9 @@ object AudioSourceNormalizer {
         if (uriString.startsWith("file:", ignoreCase = true)) {
             val path = canonicalizeStoragePath(uriString.removePrefix("file://").removePrefix("file:"))
             return NormalizedAudioSource(
-                canonicalIdentity = "file://$path",
+                canonicalIdentity = "file://$path$cueFragment",
                 resolvedFilePath = path,
-                playbackUri = "file://$path"
+                playbackUri = "file://$path$cueFragment"
             )
         }
 

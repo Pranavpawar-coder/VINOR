@@ -1,6 +1,8 @@
 package com.example.aura.ui.stats
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,11 +22,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.MilitaryTech
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -37,27 +42,30 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.aura.domain.model.ListeningStatistics
 import com.example.aura.domain.model.Song
 import com.example.aura.theme.AuraDeepBlack
-import com.example.aura.theme.AuraOnPrimary
-import com.example.aura.theme.AuraOnSurface
-import com.example.aura.theme.AuraOnSurfaceVariant
-import com.example.aura.theme.AuraPrimary
-import com.example.aura.theme.AuraSecondary
-import com.example.aura.theme.AuraSurface
-import com.example.aura.theme.AuraSurfaceContainer
-import com.example.aura.theme.AuraSurfaceContainerHigh
-
-import androidx.activity.compose.BackHandler
+import com.example.aura.theme.AuraGlassBorderDefault
+import com.example.aura.theme.AuraGlassSurfaceDefault
+import com.example.aura.theme.AuraSurfaceBlack
+import com.example.aura.theme.AuraTextPrimary
+import com.example.aura.theme.AuraTextSecondary
+import com.example.aura.theme.AuraTextTertiary
+import com.example.aura.theme.LocalAuraAccent
+import com.example.aura.theme.auraPressable
+import com.example.aura.ui.moments.MomentCardBitmapRenderer
+import kotlinx.coroutines.launch
 
 @Composable
 fun StatisticsScreen(
@@ -67,6 +75,9 @@ fun StatisticsScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val currentAccent = LocalAuraAccent.current
     var showConfirmClear by remember { mutableStateOf(false) }
 
     BackHandler(enabled = showConfirmClear) {
@@ -92,23 +103,50 @@ fun StatisticsScreen(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back",
-                        tint = AuraOnSurface
+                        tint = AuraTextPrimary
                     )
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "Listening Statistics",
-                    color = AuraOnSurface,
+                    color = AuraTextPrimary,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
-            IconButton(onClick = { showConfirmClear = true }) {
-                Icon(
-                    imageVector = Icons.Default.Delete,
-                    contentDescription = "Clear History",
-                    tint = AuraOnSurfaceVariant
-                )
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // Share Stats Card
+                IconButton(onClick = {
+                    coroutineScope.launch {
+                        MomentCardBitmapRenderer.renderAndShareCard(
+                            context = context,
+                            cardType = MomentCardBitmapRenderer.CardType.TOP_TRACK,
+                            title = "My Listening Stats",
+                            subtitle = "Pure Offline Music Player",
+                            statPrimary = stats.formattedTotalTime,
+                            statPrimaryLabel = "Total Listening Time",
+                            statSecondary = "${stats.totalTracksPlayed}",
+                            statSecondaryLabel = "Tracks Played",
+                            artworkSong = stats.mostPlayedTrack
+                        )
+                    }
+                }) {
+                    Icon(
+                        imageVector = Icons.Default.Share,
+                        contentDescription = "Share Stats",
+                        tint = currentAccent
+                    )
+                }
+
+                // Clear History
+                IconButton(onClick = { showConfirmClear = true }) {
+                    Icon(
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = "Clear History",
+                        tint = AuraTextSecondary
+                    )
+                }
             }
         }
 
@@ -139,11 +177,55 @@ fun StatisticsScreen(
                 }
             }
 
+            // Listening Milestones
+            item {
+                Text(
+                    text = "Listening Milestones",
+                    color = AuraTextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            }
+
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val totalHours = stats.totalListeningTimeMs / (1000 * 3600)
+                    MilestonePill(
+                        name = "Bronze",
+                        desc = "1h Listened",
+                        unlocked = totalHours >= 1,
+                        modifier = Modifier.weight(1f)
+                    )
+                    MilestonePill(
+                        name = "Silver",
+                        desc = "10h Listened",
+                        unlocked = totalHours >= 10,
+                        modifier = Modifier.weight(1f)
+                    )
+                    MilestonePill(
+                        name = "Gold",
+                        desc = "50h Listened",
+                        unlocked = totalHours >= 50,
+                        modifier = Modifier.weight(1f)
+                    )
+                    MilestonePill(
+                        name = "Explorer",
+                        desc = "25+ Tracks",
+                        unlocked = stats.totalTracksPlayed >= 25,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
             // Top Items Cards
             item {
                 Text(
                     text = "Your Top Music",
-                    color = AuraOnSurface,
+                    color = AuraTextPrimary,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(top = 8.dp)
@@ -199,7 +281,7 @@ fun StatisticsScreen(
                 item {
                     Text(
                         text = "Because you listen frequently",
-                        color = AuraOnSurface,
+                        color = AuraTextPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(top = 16.dp)
@@ -211,8 +293,9 @@ fun StatisticsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(AuraSurfaceContainer)
-                            .clickable { onSongClick(song) }
+                            .background(AuraGlassSurfaceDefault)
+                            .border(1.dp, AuraGlassBorderDefault, RoundedCornerShape(12.dp))
+                            .auraPressable { onSongClick(song) }
                             .padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -220,26 +303,26 @@ fun StatisticsScreen(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(AuraPrimary.copy(alpha = 0.2f)),
+                                .background(currentAccent.copy(alpha = 0.2f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Default.MusicNote,
                                 contentDescription = null,
-                                tint = AuraPrimary
+                                tint = currentAccent
                             )
                         }
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = song.title,
-                                color = AuraOnSurface,
+                                color = AuraTextPrimary,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
                                 text = "${song.artist} • ${song.album}",
-                                color = AuraOnSurfaceVariant,
+                                color = AuraTextSecondary,
                                 fontSize = 12.sp
                             )
                         }
@@ -256,12 +339,13 @@ fun StatisticsScreen(
     if (showConfirmClear) {
         AlertDialog(
             onDismissRequest = { showConfirmClear = false },
-            containerColor = AuraSurfaceContainer,
-            title = { Text("Clear Statistics?", color = AuraOnSurface, fontWeight = FontWeight.Bold) },
+            containerColor = AuraSurfaceBlack,
+            shape = RoundedCornerShape(20.dp),
+            title = { Text("Clear Statistics?", color = AuraTextPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    "This will reset your local listening time and play counters. Your music files and playlists will not be affected.",
-                    color = AuraOnSurfaceVariant
+                    "This will reset your local listening time and play counters. Your music files, favorites, and playlists will remain untouched.",
+                    color = AuraTextSecondary
                 )
             },
             confirmButton = {
@@ -270,16 +354,61 @@ fun StatisticsScreen(
                         onClearHistory()
                         showConfirmClear = false
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = AuraPrimary, contentColor = AuraOnPrimary)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFFF5252),
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text("Clear")
+                    Text("Clear History", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showConfirmClear = false }) {
-                    Text("Cancel", color = AuraOnSurfaceVariant)
+                    Text("Cancel", color = AuraTextSecondary)
                 }
             }
+        )
+    }
+}
+
+@Composable
+private fun MilestonePill(
+    name: String,
+    desc: String,
+    unlocked: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val currentAccent = LocalAuraAccent.current
+    val bgColor = if (unlocked) currentAccent.copy(alpha = 0.15f) else AuraGlassSurfaceDefault
+    val borderColor = if (unlocked) currentAccent.copy(alpha = 0.40f) else AuraGlassBorderDefault
+    val iconColor = if (unlocked) currentAccent else AuraTextTertiary
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(bgColor)
+            .border(1.dp, borderColor, RoundedCornerShape(12.dp))
+            .padding(vertical = 10.dp, horizontal = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(
+            imageVector = Icons.Default.MilitaryTech,
+            contentDescription = null,
+            tint = iconColor,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = name,
+            color = if (unlocked) AuraTextPrimary else AuraTextSecondary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = desc,
+            color = if (unlocked) currentAccent else AuraTextTertiary,
+            fontSize = 9.sp
         )
     }
 }
@@ -291,29 +420,31 @@ private fun StatMetricCard(
     icon: ImageVector,
     modifier: Modifier = Modifier
 ) {
+    val currentAccent = LocalAuraAccent.current
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
-            .background(AuraSurfaceContainer)
+            .background(AuraGlassSurfaceDefault)
+            .border(1.dp, AuraGlassBorderDefault, RoundedCornerShape(16.dp))
             .padding(16.dp)
     ) {
         Box(
             modifier = Modifier
                 .size(36.dp)
                 .clip(CircleShape)
-                .background(AuraPrimary.copy(alpha = 0.15f)),
+                .background(currentAccent.copy(alpha = 0.15f)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = AuraPrimary,
+                tint = currentAccent,
                 modifier = Modifier.size(20.dp)
             )
         }
         Spacer(modifier = Modifier.height(10.dp))
-        Text(text = value, color = AuraOnSurface, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Text(text = title, color = AuraOnSurfaceVariant, fontSize = 12.sp)
+        Text(text = value, color = AuraTextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(text = title, color = AuraTextSecondary, fontSize = 12.sp)
     }
 }
 
@@ -324,11 +455,13 @@ private fun TopRankItem(
     subtitle: String,
     icon: ImageVector
 ) {
+    val currentAccent = LocalAuraAccent.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(AuraSurfaceContainer)
+            .background(AuraGlassSurfaceDefault)
+            .border(1.dp, AuraGlassBorderDefault, RoundedCornerShape(14.dp))
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -336,21 +469,21 @@ private fun TopRankItem(
             modifier = Modifier
                 .size(42.dp)
                 .clip(CircleShape)
-                .background(AuraPrimary.copy(alpha = 0.15f)),
+                .background(currentAccent.copy(alpha = 0.15f)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = AuraPrimary,
+                tint = currentAccent,
                 modifier = Modifier.size(22.dp)
             )
         }
         Spacer(modifier = Modifier.width(14.dp))
         Column {
-            Text(text = category.uppercase(), color = AuraPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            Text(text = title, color = AuraOnSurface, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Text(text = subtitle, color = AuraOnSurfaceVariant, fontSize = 12.sp)
+            Text(text = category.uppercase(), color = currentAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text(text = title, color = AuraTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(text = subtitle, color = AuraTextSecondary, fontSize = 12.sp)
         }
     }
 }

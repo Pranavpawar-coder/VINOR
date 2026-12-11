@@ -33,6 +33,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.CropSquare
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Check
@@ -56,9 +59,16 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material.icons.filled.Widgets
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
@@ -69,8 +79,13 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import com.example.aura.domain.model.audio.BalanceSettings
+import com.example.aura.domain.model.audio.ReplayGainMode
+import com.example.aura.domain.model.audio.ReplayGainSettings
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -89,6 +104,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import com.example.aura.data.local.UserPreferences
@@ -102,6 +119,7 @@ import com.example.aura.domain.model.settings.LyricsDisplaySettings
 import com.example.aura.domain.model.settings.PlaybackBehaviorSettings
 import com.example.aura.domain.model.settings.SettingsCategory
 import com.example.aura.domain.model.settings.SettingsSearchResult
+import com.example.aura.domain.model.settings.WidgetCustomizationSettings
 import com.example.aura.theme.LocalAuraAccent
 import com.example.aura.theme.LocalAuraArtworkCornerRadius
 import com.example.aura.theme.AuraDeepBlack
@@ -134,6 +152,12 @@ fun SettingsScreen(
     userPreferences: UserPreferences? = null,
     playbackDspSettings: com.example.aura.domain.model.audio.PlaybackSettings = com.example.aura.domain.model.audio.PlaybackSettings(),
     onUpdatePlaybackSettings: (com.example.aura.domain.model.audio.PlaybackSettings) -> Unit = {},
+    replayGainSettings: ReplayGainSettings = ReplayGainSettings(),
+    onUpdateReplayGain: (ReplayGainSettings) -> Unit = {},
+    balanceSettings: BalanceSettings = BalanceSettings(),
+    onUpdateBalance: (Float) -> Unit = {},
+    currentPlaybackSpeed: Float = 1.0f,
+    onUpdatePlaybackSpeed: (Float) -> Unit = {},
     onAddFolder: (Uri) -> Unit = {},
     onRemoveFolder: (MusicFolderEntity) -> Unit = {},
     onRescanFolder: (MusicFolderEntity) -> Unit = {},
@@ -177,11 +201,15 @@ fun SettingsScreen(
     val smartScanSettings by (userPreferences?.smartScanSettingsFlow ?: flowOf(com.example.aura.domain.model.exclusion.SmartScanSettings()))
         .collectAsState(initial = com.example.aura.domain.model.exclusion.SmartScanSettings())
     var showExcludedItemsScreen by remember { mutableStateOf(false) }
+    var showWidgetCustomizationScreen by remember { mutableStateOf(false) }
 
-    BackHandler(enabled = showExcludedItemsScreen) {
+    BackHandler(enabled = showWidgetCustomizationScreen) {
+        showWidgetCustomizationScreen = false
+    }
+    BackHandler(enabled = showExcludedItemsScreen && !showWidgetCustomizationScreen) {
         showExcludedItemsScreen = false
     }
-    BackHandler(enabled = activeCategory != null && !showExcludedItemsScreen) {
+    BackHandler(enabled = activeCategory != null && !showExcludedItemsScreen && !showWidgetCustomizationScreen) {
         activeCategory = null
     }
 
@@ -201,6 +229,8 @@ fun SettingsScreen(
         }
     }
 
+    var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
+
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
@@ -215,12 +245,59 @@ fun SettingsScreen(
     val importBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        uri?.let {
-            onImportBackup(it) { success ->
-                val msg = if (success) "Backup restored successfully!" else "Failed to restore backup."
-                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-            }
+        if (uri != null) {
+            pendingRestoreUri = uri
         }
+    }
+
+    if (pendingRestoreUri != null) {
+        AlertDialog(
+            onDismissRequest = { pendingRestoreUri = null },
+            title = {
+                Text(
+                    text = "Restore Backup?",
+                    color = AuraOnSurface,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp
+                )
+            },
+            text = {
+                Text(
+                    text = "This will restore your playlists, favorites, listening history, equalizer presets, and playback preferences from the selected backup file. Existing items will be preserved and merged.",
+                    color = AuraOnSurfaceVariant,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val uri = pendingRestoreUri
+                        pendingRestoreUri = null
+                        if (uri != null) {
+                            onImportBackup(uri) { success ->
+                                val msg = if (success) "Backup restored successfully!" else "Failed to restore backup."
+                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = activeAccent,
+                        contentColor = AuraDeepBlack
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Restore", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRestoreUri = null }) {
+                    Text("Cancel", color = AuraOnSurfaceVariant)
+                }
+            },
+            containerColor = AuraSurfaceContainer,
+            shape = RoundedCornerShape(20.dp)
+        )
     }
 
     // Curated accent colors
@@ -257,6 +334,8 @@ fun SettingsScreen(
             SettingsSearchResult("Theme (System, Light, Dark)", "Active system or custom light/dark theme", SettingsCategory.APPEARANCE, "theme"),
             SettingsSearchResult("Accent Color Palette", "Custom vibrant UI accent color", SettingsCategory.APPEARANCE, "accent"),
             SettingsSearchResult("Player Artwork Style", "Corner radius, squircle, adaptive background", SettingsCategory.APPEARANCE, "artwork_style"),
+            SettingsSearchResult("Home Screen Widget Customization", "Themes, glass & transparent styles, corners, controls, shortcuts", SettingsCategory.WIDGET, "widget_custom"),
+            SettingsSearchResult("Widget Theme & Appearance", "Deep Black, Transparent, Cinematic Glass, Artwork Reactive", SettingsCategory.WIDGET, "widget_theme"),
             SettingsSearchResult("Player Swipe & Tap Gestures", "Swipe to skip, artwork tap actions", SettingsCategory.GESTURES, "gestures"),
             SettingsSearchResult("Music Folders", "Select and scan local music folders", SettingsCategory.LIBRARY, "folders"),
             SettingsSearchResult("Library Exclusions & Smart Scan", "Ignore unwanted folders, ringtones, file types, patterns", SettingsCategory.LIBRARY, "exclusions"),
@@ -273,7 +352,7 @@ fun SettingsScreen(
             SettingsSearchResult("Accessibility & Haptics", "Haptic vibrations, high contrast, reduced motion", SettingsCategory.ACCESSIBILITY, "accessibility"),
             SettingsSearchResult("Performance & Animations", "Spring physics, artwork quality, battery optimization", SettingsCategory.PERFORMANCE, "perf"),
             SettingsSearchResult("Diagnostics & Engine", "Media3 audio pipeline, buffer health, debug stats", SettingsCategory.ADVANCED, "advanced"),
-            SettingsSearchResult("About AURA", "Version 1.0, Media3 engine, licenses", SettingsCategory.ABOUT, "about")
+            SettingsSearchResult("About VINOR", "Version 1.0, Media3 engine, licenses", SettingsCategory.ABOUT, "about")
         )
     }
 
@@ -325,6 +404,21 @@ fun SettingsScreen(
                 coroutineScope.launch { userPreferences?.applyCleanMusicLibraryPreset() }
             },
             onRescanLibrary = onRescanLibrary
+        )
+        return
+    }
+
+    // Home Screen Widget Customization Full Sub-Screen
+    if (showWidgetCustomizationScreen) {
+        val widgetSettings by (userPreferences?.widgetCustomizationFlow ?: flowOf(WidgetCustomizationSettings.DEFAULT))
+            .collectAsState(initial = WidgetCustomizationSettings.DEFAULT)
+
+        WidgetCustomizationScreen(
+            currentSettings = widgetSettings,
+            onBack = { showWidgetCustomizationScreen = false },
+            onSaveSettings = { updated ->
+                userPreferences?.updateWidgetCustomization(updated)
+            }
         )
         return
     }
@@ -400,6 +494,7 @@ fun SettingsScreen(
                     }
 
                     SettingsCategory.PLAYBACK -> {
+                        SettingsSectionHeader("Seamless Audio Transitions")
                         SettingsToggleItem(
                             title = "Gapless Playback",
                             subtitle = "Eliminates silence between continuous tracks",
@@ -434,9 +529,164 @@ fun SettingsScreen(
                                 colors = SliderDefaults.colors(thumbColor = activeAccent, activeTrackColor = activeAccent)
                             )
                         }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+                        SettingsSectionHeader("Loudness Normalization (ReplayGain)")
+                        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                            Text(
+                                text = "Mode Selection",
+                                color = AuraOnSurface,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                ReplayGainMode.values().forEach { mode ->
+                                    FilterChip(
+                                        selected = replayGainSettings.mode == mode,
+                                        onClick = { onUpdateReplayGain(replayGainSettings.copy(mode = mode)) },
+                                        label = { Text(mode.displayName) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = activeAccent,
+                                            selectedLabelColor = AuraDeepBlack,
+                                            containerColor = AuraSurfaceBlack,
+                                            labelColor = AuraOnSurface
+                                        )
+                                    )
+                                }
+                            }
+
+                            if (replayGainSettings.mode != ReplayGainMode.OFF) {
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(text = "Preamp Gain", color = AuraOnSurface, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                    Text(
+                                        text = "${if (replayGainSettings.preampGainDb >= 0) "+" else ""}${"%.1f".format(replayGainSettings.preampGainDb)} dB",
+                                        color = activeAccent,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Slider(
+                                    value = replayGainSettings.preampGainDb,
+                                    onValueChange = { onUpdateReplayGain(replayGainSettings.copy(preampGainDb = it)) },
+                                    valueRange = -12f..12f,
+                                    steps = 47,
+                                    colors = SliderDefaults.colors(thumbColor = activeAccent, activeTrackColor = activeAccent)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+                        SettingsSectionHeader("Playback Speed")
+                        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(text = "Rate", color = AuraOnSurface, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = "${"%.2f".format(currentPlaybackSpeed)}x",
+                                        color = activeAccent,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    if (currentPlaybackSpeed != 1.0f) {
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "Reset",
+                                            color = activeAccent,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.clickable { onUpdatePlaybackSpeed(1.0f) }
+                                        )
+                                    }
+                                }
+                            }
+                            Slider(
+                                value = currentPlaybackSpeed,
+                                onValueChange = { onUpdatePlaybackSpeed((it * 20).roundToInt() / 20f) },
+                                valueRange = 0.5f..2.0f,
+                                steps = 29,
+                                colors = SliderDefaults.colors(thumbColor = activeAccent, activeTrackColor = activeAccent)
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { speed ->
+                                    FilterChip(
+                                        selected = kotlin.math.abs(currentPlaybackSpeed - speed) < 0.04f,
+                                        onClick = { onUpdatePlaybackSpeed(speed) },
+                                        label = { Text("${speed}x") },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = activeAccent,
+                                            selectedLabelColor = AuraDeepBlack,
+                                            containerColor = AuraSurfaceBlack,
+                                            labelColor = AuraOnSurface
+                                        )
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+                        SettingsSectionHeader("Stereo Channel Balance")
+                        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                            val balPercent = (balanceSettings.balance * 100).roundToInt()
+                            val balText = when {
+                                balPercent == 0 -> "Center"
+                                balPercent < 0 -> "Left ${-balPercent}%"
+                                else -> "Right ${balPercent}%"
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(text = "Distribution", color = AuraOnSurface, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = balText,
+                                        color = activeAccent,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    if (balanceSettings.balance != 0f) {
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "Center",
+                                            color = activeAccent,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.clickable { onUpdateBalance(0f) }
+                                        )
+                                    }
+                                }
+                            }
+                            Slider(
+                                value = balanceSettings.balance,
+                                onValueChange = { onUpdateBalance(it) },
+                                valueRange = -1.0f..1.0f,
+                                steps = 39,
+                                colors = SliderDefaults.colors(thumbColor = activeAccent, activeTrackColor = activeAccent)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+                        SettingsSectionHeader("Playback Behavior")
                         SettingsToggleItem(
                             title = "Auto-Play on Launch",
-                            subtitle = "Automatically resumes music when AURA starts",
+                            subtitle = "Automatically resumes music when VINOR starts",
                             checked = playbackSettings.autoPlayOnLaunch,
                             onCheckedChange = {
                                 coroutineScope.launch {
@@ -829,8 +1079,26 @@ fun SettingsScreen(
                         )
                     }
 
+                    SettingsCategory.WIDGET -> {
+                        LaunchedEffect(Unit) {
+                            activeCategory = null
+                            showWidgetCustomizationScreen = true
+                        }
+                    }
+
                     // 7. FIX APPEARANCE SETTINGS (Theme, Accent, Player Appearance, Radius)
                     SettingsCategory.APPEARANCE -> {
+                        SettingsClickableItem(
+                            title = "Customize Home Screen Widget",
+                            subtitle = "Themes, glass styles, artwork corners, control toggles, and tap shortcuts",
+                            icon = Icons.Default.Widgets,
+                            onClick = {
+                                activeCategory = null
+                                showWidgetCustomizationScreen = true
+                            }
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+
                         SettingsSectionHeader("Theme Mode")
                         Row(
                             modifier = Modifier
@@ -914,6 +1182,57 @@ fun SettingsScreen(
 
                         Spacer(modifier = Modifier.height(14.dp))
                         SettingsSectionHeader("Player Appearance")
+
+                        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                            Text(text = "Song Artwork Look", color = AuraOnSurface, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Text(
+                                text = "Choose between classic static album frame or moving vinyl disc in Player",
+                                color = AuraTextTertiary,
+                                fontSize = 11.sp
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(
+                                    "Static Frame" to Icons.Default.CropSquare,
+                                    "Moving Disc" to Icons.Default.Album
+                                ).forEach { (mode, icon) ->
+                                    val isSelected = appearance.albumArtDisplayMode == mode
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (isSelected) activeAccent else AuraSurfaceContainerHigh)
+                                            .clickable {
+                                                coroutineScope.launch {
+                                                    userPreferences?.updateAppearance(
+                                                        appearance.copy(albumArtDisplayMode = mode)
+                                                    )
+                                                }
+                                            }
+                                            .padding(vertical = 10.dp, horizontal = 12.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = icon,
+                                                contentDescription = null,
+                                                tint = if (isSelected) AuraOnPrimary else AuraOnSurface,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Text(
+                                                text = mode,
+                                                color = if (isSelected) AuraOnPrimary else AuraOnSurface,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
 
                         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
                             Text(text = "Artwork Style", color = AuraOnSurface, fontSize = 14.sp, fontWeight = FontWeight.Medium)
@@ -1037,7 +1356,7 @@ fun SettingsScreen(
                                 .padding(12.dp)
                         ) {
                             Text(
-                                text = "Gesture actions are fixed to AURA's core navigation. Custom gesture remapping is not available in this version.",
+                                text = "Gesture actions are fixed to VINOR's core navigation. Custom gesture remapping is not available in this version.",
                                 color = AuraOnSurfaceVariant,
                                 fontSize = 12.sp
                             )
@@ -1249,12 +1568,13 @@ fun SettingsScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp, vertical = 6.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(AuraSurfaceContainerLow)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(AuraSurfaceBlack)
+                                    .border(1.dp, AuraGlassBorderDefault, RoundedCornerShape(14.dp))
                                     .padding(14.dp)
                             ) {
                                 Text(
-                                    text = "No custom folders added. AURA scans standard device audio storage by default.",
+                                    text = "No custom folders added. VINOR scans standard device audio storage by default.",
                                     color = AuraOnSurfaceVariant,
                                     fontSize = 12.sp
                                 )
@@ -1265,9 +1585,10 @@ fun SettingsScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 16.dp, vertical = 4.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(AuraSurfaceContainerLow)
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(AuraSurfaceBlack)
+                                    .border(1.dp, AuraGlassBorderDefault, RoundedCornerShape(14.dp))
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -1328,6 +1649,7 @@ fun SettingsScreen(
                             subtitle = "View total play time, most played songs, and listening history",
                             icon = Icons.Default.Storage,
                             onClick = {
+                                activeCategory = null
                                 onOpenStats()
                             }
                         )
@@ -1356,12 +1678,12 @@ fun SettingsScreen(
                             subtitle = "Export playlists, favorites, audio EQ settings, and preferences to a JSON file",
                             icon = Icons.Default.Upload,
                             onClick = {
-                                exportBackupLauncher.launch("aura_backup_${System.currentTimeMillis()}.json")
+                                exportBackupLauncher.launch("vinor_backup_${System.currentTimeMillis()}.json")
                             }
                         )
                         SettingsClickableItem(
                             title = "Restore Backup",
-                            subtitle = "Import and restore data from a previously saved AURA JSON file",
+                            subtitle = "Import and restore data from a previously saved VINOR or AURA JSON file",
                             icon = Icons.Default.Download,
                             onClick = {
                                 importBackupLauncher.launch(arrayOf("application/json", "*/*"))
@@ -1374,15 +1696,16 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 6.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(AuraSurfaceContainerLow)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(AuraSurfaceBlack)
+                                .border(1.dp, AuraGlassBorderDefault, RoundedCornerShape(14.dp))
                                 .padding(14.dp)
                         ) {
                             Column {
                                 Text(text = "100% Offline & Private", color = activeAccent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "AURA operates entirely offline on your device. Zero telemetry, zero analytics tracking, and no music metadata or personal data is ever uploaded.",
+                                    text = "VINOR operates entirely offline on your device. Zero telemetry, zero analytics tracking, and no music metadata or personal data is ever uploaded.",
                                     color = AuraOnSurfaceVariant,
                                     fontSize = 12.sp,
                                     lineHeight = 18.sp
@@ -1398,12 +1721,12 @@ fun SettingsScreen(
                             subtitle = "Export playlists, favorites, audio EQ settings, and preferences to a JSON file",
                             icon = Icons.Default.Upload,
                             onClick = {
-                                exportBackupLauncher.launch("aura_backup_${System.currentTimeMillis()}.json")
+                                exportBackupLauncher.launch("vinor_backup_${System.currentTimeMillis()}.json")
                             }
                         )
                         SettingsClickableItem(
                             title = "Restore Backup",
-                            subtitle = "Import and restore data from a previously saved AURA JSON file",
+                            subtitle = "Import and restore data from a previously saved VINOR or AURA JSON file",
                             icon = Icons.Default.Download,
                             onClick = {
                                 importBackupLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
@@ -1462,8 +1785,9 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 6.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(AuraSurfaceContainerLow)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(AuraSurfaceBlack)
+                                .border(1.dp, AuraGlassBorderDefault, RoundedCornerShape(14.dp))
                                 .padding(14.dp)
                         ) {
                             Column {
@@ -1500,8 +1824,8 @@ fun SettingsScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     androidx.compose.foundation.Image(
-                                        painter = androidx.compose.ui.res.painterResource(id = com.example.aura.R.drawable.aura_logo),
-                                        contentDescription = "AURA Logo",
+                                        painter = androidx.compose.ui.res.painterResource(id = com.example.aura.R.drawable.vinor_logo),
+                                        contentDescription = "VINOR Logo",
                                         modifier = Modifier
                                             .size(68.dp)
                                             .clip(CircleShape)
@@ -1510,15 +1834,23 @@ fun SettingsScreen(
 
                                 Spacer(modifier = Modifier.height(14.dp))
                                 Text(
-                                    text = "AURA Music Player",
+                                    text = "VINOR Music Player",
                                     color = AuraOnSurface,
                                     fontSize = 22.sp,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = (-0.5).sp
                                 )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "Every Note Has a Place.",
+                                    color = activeAccent,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 1.2.sp
+                                )
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
-                                    text = "A cinematic, offline-first music player designed for a clean and immersive listening experience.",
+                                    text = "A cinematic, offline-first music player with precision vinyl aesthetics and immersive listening.",
                                     color = AuraOnSurfaceVariant,
                                     fontSize = 13.sp,
                                     textAlign = TextAlign.Center,
@@ -1537,7 +1869,8 @@ fun SettingsScreen(
                                         modifier = Modifier
                                             .weight(1f)
                                             .clip(RoundedCornerShape(12.dp))
-                                            .background(AuraSurfaceContainerHigh)
+                                            .background(AuraSurfaceBlack)
+                                            .border(1.dp, AuraGlassBorderDefault, RoundedCornerShape(12.dp))
                                             .padding(vertical = 10.dp, horizontal = 12.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -1551,7 +1884,8 @@ fun SettingsScreen(
                                         modifier = Modifier
                                             .weight(1f)
                                             .clip(RoundedCornerShape(12.dp))
-                                            .background(AuraSurfaceContainerHigh)
+                                            .background(AuraSurfaceBlack)
+                                            .border(1.dp, AuraGlassBorderDefault, RoundedCornerShape(12.dp))
                                             .padding(vertical = 10.dp, horizontal = 12.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -1569,8 +1903,9 @@ fun SettingsScreen(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(AuraSurfaceContainerLow)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(AuraSurfaceBlack)
+                                        .border(1.dp, AuraGlassBorderDefault, RoundedCornerShape(16.dp))
                                         .padding(16.dp)
                                 ) {
                                     Text(
@@ -1587,7 +1922,7 @@ fun SettingsScreen(
                                         "Smart playlists, favorites, and queue management",
                                         "Artwork-reactive interface & dynamic theming",
                                         "10-Band Parametric Equalizer & sound presets",
-                                        "AURA 4D Spatial Audio & acoustics engine",
+                                        "VINOR 4D Spatial Audio & acoustics engine",
                                         "Background playback with lock screen media controls"
                                     )
                                     features.forEach { feature ->
@@ -1608,8 +1943,9 @@ fun SettingsScreen(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(AuraSurfaceContainerLow)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(AuraSurfaceBlack)
+                                        .border(1.dp, AuraGlassBorderDefault, RoundedCornerShape(16.dp))
                                         .padding(16.dp)
                                 ) {
                                     Text(
@@ -1621,7 +1957,7 @@ fun SettingsScreen(
                                     )
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Text(
-                                        text = "AURA operates completely offline. Your music library, playback history, statistics, and preferences are stored exclusively on your device. Zero telemetry, zero analytics.",
+                                        text = "VINOR operates completely offline. Your music library, playback history, statistics, and preferences are stored exclusively on your device. Zero telemetry, zero analytics.",
                                         color = AuraOnSurfaceVariant,
                                         fontSize = 12.sp,
                                         lineHeight = 17.sp
@@ -1744,7 +2080,11 @@ fun SettingsScreen(
                             .fillMaxWidth()
                             .clickable {
                                 searchQuery = ""
-                                activeCategory = result.category
+                                if (result.category == SettingsCategory.WIDGET) {
+                                    showWidgetCustomizationScreen = true
+                                } else {
+                                    activeCategory = result.category
+                                }
                             }
                             .padding(horizontal = 20.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1789,8 +2129,8 @@ fun SettingsScreen(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         androidx.compose.foundation.Image(
-                            painter = androidx.compose.ui.res.painterResource(id = com.example.aura.R.drawable.aura_logo),
-                            contentDescription = "AURA Logo",
+                            painter = androidx.compose.ui.res.painterResource(id = com.example.aura.R.drawable.vinor_logo),
+                            contentDescription = "VINOR Logo",
                             modifier = Modifier
                                 .size(50.dp)
                                 .clip(CircleShape)
@@ -1798,7 +2138,7 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.width(14.dp))
                         Column {
                             Text(
-                                text = "AURA Master",
+                                text = "VINOR Master",
                                 color = AuraTextPrimary,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold
@@ -1815,10 +2155,11 @@ fun SettingsScreen(
                 }
             }
 
-            // 8 Core Settings Sections
+            // Core Settings Sections
             val primaryCategories = listOf(
                 SettingsCategory.PLAYBACK,
                 SettingsCategory.AUDIO,
+                SettingsCategory.WIDGET,
                 SettingsCategory.LYRICS,
                 SettingsCategory.APPEARANCE,
                 SettingsCategory.LIBRARY,
@@ -1834,7 +2175,13 @@ fun SettingsScreen(
                         .clip(RoundedCornerShape(16.dp))
                         .background(AuraSurfaceBlack)
                         .border(1.dp, AuraGlassBorderDefault, RoundedCornerShape(16.dp))
-                        .auraPressable(pressedScale = 0.985f) { activeCategory = category }
+                        .auraPressable(pressedScale = 0.985f) {
+                            if (category == SettingsCategory.WIDGET) {
+                                showWidgetCustomizationScreen = true
+                            } else {
+                                activeCategory = category
+                            }
+                        }
                         .padding(horizontal = 16.dp, vertical = 13.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -1970,6 +2317,7 @@ private fun getCategoryIcon(category: SettingsCategory): ImageVector {
     return when (category) {
         SettingsCategory.AUDIO -> Icons.Default.GraphicEq
         SettingsCategory.PLAYBACK -> Icons.Default.PlayCircle
+        SettingsCategory.WIDGET -> Icons.Default.Widgets
         SettingsCategory.LYRICS -> Icons.Default.Mic
         SettingsCategory.BLUETOOTH -> Icons.Default.Headphones
         SettingsCategory.APPEARANCE -> Icons.Default.Brush

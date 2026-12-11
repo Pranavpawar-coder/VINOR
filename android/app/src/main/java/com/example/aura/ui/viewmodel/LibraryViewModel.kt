@@ -298,6 +298,14 @@ class LibraryViewModel(
         }
     }
 
+    fun addSongsToPlaylist(playlistId: Long, songs: List<Song>) {
+        viewModelScope.launch {
+            songs.forEach { song ->
+                playlistRepository.addSongToPlaylist(playlistId, song.id)
+            }
+        }
+    }
+
     fun removeSongFromPlaylist(playlistId: Long, song: Song) {
         viewModelScope.launch {
             playlistRepository.removeSongFromPlaylist(playlistId, song.id)

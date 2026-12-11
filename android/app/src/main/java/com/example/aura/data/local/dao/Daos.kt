@@ -59,6 +59,36 @@ interface SongDao {
 
     @Query("DELETE FROM songs WHERE mediaUri LIKE :prefix || '%'")
     suspend fun deleteSongsByUriPrefix(prefix: String)
+
+    @Query("""
+        UPDATE songs SET
+            title = :title,
+            artist = :artist,
+            album = :album,
+            albumArtist = :albumArtist,
+            genre = :genre,
+            trackNumber = :trackNumber,
+            discNumber = :discNumber,
+            year = :year,
+            composer = :composer,
+            artworkUri = :artworkUri,
+            isDatabaseOnlyMetadata = :isDatabaseOnly
+        WHERE id = :id
+    """)
+    suspend fun updateMetadata(
+        id: String,
+        title: String,
+        artist: String,
+        album: String,
+        albumArtist: String?,
+        genre: String?,
+        trackNumber: Int?,
+        discNumber: Int?,
+        year: Int?,
+        composer: String?,
+        artworkUri: String?,
+        isDatabaseOnly: Boolean
+    )
 }
 
 @Dao
@@ -259,8 +289,23 @@ interface ListeningHistoryDao {
     @Query("SELECT * FROM listening_history ORDER BY playedAt DESC LIMIT :limit")
     fun getRecentHistory(limit: Int = 100): Flow<List<com.example.aura.data.local.entity.ListeningHistoryEntity>>
 
+    @Query("SELECT * FROM listening_history WHERE playedAt >= :startTime AND playedAt <= :endTime ORDER BY playedAt ASC")
+    fun getHistoryBetween(startTime: Long, endTime: Long): Flow<List<com.example.aura.data.local.entity.ListeningHistoryEntity>>
+
+    @Query("SELECT * FROM listening_history WHERE playedAt >= :startTime AND playedAt <= :endTime ORDER BY playedAt ASC")
+    suspend fun getHistoryBetweenSync(startTime: Long, endTime: Long): List<com.example.aura.data.local.entity.ListeningHistoryEntity>
+
+    @Query("SELECT * FROM listening_history ORDER BY playedAt DESC")
+    fun getAllHistory(): Flow<List<com.example.aura.data.local.entity.ListeningHistoryEntity>>
+
+    @Query("SELECT * FROM listening_history ORDER BY playedAt DESC")
+    suspend fun getAllHistorySync(): List<com.example.aura.data.local.entity.ListeningHistoryEntity>
+
     @Insert
     suspend fun recordHistory(entry: com.example.aura.data.local.entity.ListeningHistoryEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(entries: List<com.example.aura.data.local.entity.ListeningHistoryEntity>)
 
     @Query("UPDATE listening_history SET songId = :newSongId WHERE songId = :oldSongId")
     suspend fun repointHistory(oldSongId: String, newSongId: String)
@@ -271,7 +316,29 @@ interface ListeningHistoryDao {
     @Query("SELECT COUNT(*) FROM listening_history")
     suspend fun getTotalTracksPlayedCount(): Int
 
+    @Query("DELETE FROM listening_history WHERE id = :id")
+    suspend fun deleteHistoryEntry(id: Long)
+
     @Query("DELETE FROM listening_history")
     suspend fun clearHistory()
 }
+
+@Dao
+interface TimeCapsuleDao {
+    @Query("SELECT * FROM moments_time_capsules ORDER BY savedAt DESC")
+    fun getAllTimeCapsules(): Flow<List<com.example.aura.data.local.entity.TimeCapsuleEntity>>
+
+    @Query("SELECT * FROM moments_time_capsules WHERE id = :id LIMIT 1")
+    suspend fun getTimeCapsuleById(id: Long): com.example.aura.data.local.entity.TimeCapsuleEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTimeCapsule(capsule: com.example.aura.data.local.entity.TimeCapsuleEntity): Long
+
+    @Query("DELETE FROM moments_time_capsules WHERE id = :id")
+    suspend fun deleteTimeCapsule(id: Long)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM moments_time_capsules WHERE startDate = :startDate AND periodType = :periodType)")
+    suspend fun isTimeCapsuleSaved(startDate: Long, periodType: String): Boolean
+}
+
 

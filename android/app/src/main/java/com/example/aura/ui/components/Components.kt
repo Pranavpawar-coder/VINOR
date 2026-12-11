@@ -78,6 +78,7 @@ import com.example.aura.theme.AuraSurfaceContainer
 import com.example.aura.theme.AuraSurfaceContainerHigh
 import com.example.aura.theme.AuraSurfaceContainerHighest
 import com.example.aura.theme.AuraTertiary
+import com.example.aura.theme.LocalAuraAccent
 
 @Composable
 fun AuraHeader(
@@ -111,8 +112,8 @@ fun AuraHeader(
                 contentAlignment = Alignment.Center
             ) {
                 Image(
-                    painter = painterResource(id = R.drawable.aura_logo),
-                    contentDescription = "AURA",
+                    painter = painterResource(id = R.drawable.vinor_logo),
+                    contentDescription = "VINOR",
                     modifier = Modifier
                         .size(24.dp)
                         .clip(CircleShape)
@@ -166,18 +167,17 @@ fun MiniPlayer(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 4.dp)
-            .height(66.dp)
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .height(56.dp)
             .shadow(
-                elevation = 10.dp,
-                shape = RoundedCornerShape(20.dp),
-                spotColor = accentColor.copy(alpha = 0.22f),
-                ambientColor = Color.Black.copy(alpha = 0.35f)
+                elevation = 12.dp,
+                shape = CircleShape,
+                spotColor = accentColor.copy(alpha = 0.25f),
+                ambientColor = Color.Black.copy(alpha = 0.45f)
             )
-            .clip(RoundedCornerShape(20.dp))
-            .background(com.example.aura.theme.AuraSurfaceBlack.copy(alpha = 0.82f))
-            .background(accentColor.copy(alpha = 0.06f))
-            .border(1.dp, com.example.aura.theme.AuraGlassBorderDefault, RoundedCornerShape(20.dp))
+            .clip(CircleShape)
+            .background(com.example.aura.theme.BitChordGlassTint)
+            .border(1.dp, com.example.aura.theme.BitChordGlassHighlight, CircleShape)
             .pointerInput(Unit) {
                 var totalDragY = 0f
                 var totalDragX = 0f
@@ -189,12 +189,15 @@ fun MiniPlayer(
                     onDrag = { change, dragAmount ->
                         totalDragX += dragAmount.x
                         totalDragY += dragAmount.y
-                        if (kotlin.math.abs(totalDragY) > kotlin.math.abs(totalDragX)) {
-                            change.consume()
-                        }
+                        change.consume()
                     },
                     onDragEnd = {
-                        if (totalDragY < -35f) {
+                        // Section 3.2: 48dp drag threshold triggers track skip
+                        if (totalDragX < -48f) {
+                            onNext()
+                        } else if (totalDragX > 48f) {
+                            onPrevious()
+                        } else if (totalDragY < -35f) {
                             onSwipeUp()
                         } else if (totalDragY > 35f) {
                             onSwipeDown()
@@ -207,15 +210,16 @@ fun MiniPlayer(
         // Scrubber Hairline along bottom (Section 10 & 11)
         Box(
             modifier = Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth()
-                .height(2.5.dp)
-                .background(Color.White.copy(alpha = 0.10f))
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth(0.92f)
+                .height(2.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.08f))
         ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(playbackState.progressPercent)
-                    .height(2.5.dp)
+                    .fillMaxWidth(playbackState.progressPercent.coerceIn(0f, 1f))
+                    .height(2.dp)
                     .background(
                         Brush.horizontalGradient(
                             listOf(
@@ -230,7 +234,7 @@ fun MiniPlayer(
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -238,13 +242,13 @@ fun MiniPlayer(
                 modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Cover Art
+                // Cover Art (40dp, 8dp radius)
                 Box(
                     modifier = Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(8.dp))
                         .background(Color(0xFF161616))
-                        .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(12.dp)),
+                        .border(0.5.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(8.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     if (song.artworkUri != null) {
@@ -257,8 +261,8 @@ fun MiniPlayer(
                     } else {
                         AuraFallbackArtwork(
                             modifier = Modifier.fillMaxSize(),
-                            cornerRadius = 12.dp,
-                            iconSize = 22.dp
+                            cornerRadius = 8.dp,
+                            iconSize = 20.dp
                         )
                     }
                 }
@@ -503,20 +507,37 @@ fun AuraScrubber(
 @Composable
 fun AnimatedEqualizerBars(
     isPlaying: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    barColor: Color = LocalAuraAccent.current
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "eq")
+    val infiniteTransition = rememberInfiniteTransition(label = "eq_bars")
     val bar1 by infiniteTransition.animateFloat(
-        initialValue = 0.3f, targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(tween(400), RepeatMode.Reverse), label = "b1"
+        initialValue = 0.25f, targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            tween(380, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+            RepeatMode.Reverse
+        ), label = "b1"
     )
     val bar2 by infiniteTransition.animateFloat(
-        initialValue = 0.5f, targetValue = 0.9f,
-        animationSpec = infiniteRepeatable(tween(550), RepeatMode.Reverse), label = "b2"
+        initialValue = 0.6f, targetValue = 0.95f,
+        animationSpec = infiniteRepeatable(
+            tween(530, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+            RepeatMode.Reverse
+        ), label = "b2"
     )
     val bar3 by infiniteTransition.animateFloat(
-        initialValue = 0.2f, targetValue = 0.8f,
-        animationSpec = infiniteRepeatable(tween(350), RepeatMode.Reverse), label = "b3"
+        initialValue = 0.15f, targetValue = 0.85f,
+        animationSpec = infiniteRepeatable(
+            tween(460, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+            RepeatMode.Reverse
+        ), label = "b3"
+    )
+    val bar4 by infiniteTransition.animateFloat(
+        initialValue = 0.45f, targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            tween(620, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+            RepeatMode.Reverse
+        ), label = "b4"
     )
 
     Row(
@@ -524,12 +545,14 @@ fun AnimatedEqualizerBars(
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.Bottom
     ) {
-        val h1 = if (isPlaying) bar1 else 0.4f
+        val h1 = if (isPlaying) bar1 else 0.3f
         val h2 = if (isPlaying) bar2 else 0.6f
-        val h3 = if (isPlaying) bar3 else 0.3f
+        val h3 = if (isPlaying) bar3 else 0.25f
+        val h4 = if (isPlaying) bar4 else 0.5f
 
-        Box(modifier = Modifier.width(3.dp).height((14 * h1).dp).clip(CircleShape).background(AuraPrimary))
-        Box(modifier = Modifier.width(3.dp).height((14 * h2).dp).clip(CircleShape).background(AuraSecondary))
-        Box(modifier = Modifier.width(3.dp).height((14 * h3).dp).clip(CircleShape).background(AuraTertiary))
+        Box(modifier = Modifier.width(2.5.dp).height((14 * h1).dp).clip(CircleShape).background(barColor))
+        Box(modifier = Modifier.width(2.5.dp).height((14 * h2).dp).clip(CircleShape).background(barColor))
+        Box(modifier = Modifier.width(2.5.dp).height((14 * h3).dp).clip(CircleShape).background(barColor))
+        Box(modifier = Modifier.width(2.5.dp).height((14 * h4).dp).clip(CircleShape).background(barColor))
     }
 }
