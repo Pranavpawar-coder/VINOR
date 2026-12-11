@@ -2,7 +2,7 @@
 
 <div align="center">
 
-  <img src="assets/aura_logo.png" alt="VINOR Logo" width="128" />
+  <img src="assets/vinor_logo.png" alt="VINOR Logo" width="128" />
 
   <h3>Cosmic Minimalism • Precision Glassmorphism • Audiophile Sound</h3>
 
