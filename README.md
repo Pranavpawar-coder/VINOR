@@ -1,8 +1,8 @@
-# AURA — Audiophile Cinematic Music Player
+# VINOR — Audiophile Cinematic Music Player
 
 <div align="center">
 
-  <img src="assets/aura_logo.png" alt="AURA Logo" width="128" />
+  <img src="assets/aura_logo.png" alt="VINOR Logo" width="128" />
 
   <h3>Cosmic Minimalism • Precision Glassmorphism • Audiophile Sound</h3>
 
@@ -20,8 +20,8 @@
   </p>
 
   <p>
-    <a href="https://github.com/Pranavpawar-coder/Aura-/releases/latest">
-      <img src="https://img.shields.io/badge/Download_APK-v1.2_Latest-7C5CFC?style=for-the-badge&logo=android&logoColor=white" alt="Download APK" />
+    <a href="https://github.com/Pranavpawar-coder/VINOR/releases/latest">
+      <img src="https://img.shields.io/badge/Download_APK-v1.3_Latest-7C5CFC?style=for-the-badge&logo=android&logoColor=white" alt="Download APK" />
     </a>
   </p>
 
@@ -40,29 +40,29 @@
 
 ## 📥 Download APK
 
-You can download the latest compiled builds directly from the [GitHub Releases](https://github.com/Pranavpawar-coder/Aura-/releases/latest) section:
+You can download the latest compiled build directly from the repository ([`VINOR-release.apk`](VINOR-release.apk)) or from the [GitHub Releases](https://github.com/Pranavpawar-coder/VINOR/releases/latest) section:
 
 | Build Flavor | File | Description |
 | :--- | :--- | :--- |
-| **Release Build (Recommended)** | `Aura-release.apk` | ProGuard/R8 optimized & shrunk binary (~4.5 MB) |
-| **Debug Build** | `Aura-debug.apk` | Development build with debug logging enabled (~7.8 MB) |
+| **Release Build (Recommended)** | `VINOR-release.apk` | ProGuard/R8 optimized & shrunk binary (~5.6 MB) |
+| **Debug Build** | `VINOR-debug.apk` | Development build with debug logging enabled |
 
 ### Installation & Laptop Setup
-- **On Android Device:** Download `Aura-release.apk`, tap to install (allow "Install unknown apps" if prompted), and launch AURA.
+- **On Android Device:** Download `VINOR-release.apk`, tap to install (allow "Install unknown apps" if prompted), and launch VINOR.
 - **On Laptop / Desktop:**
-  - **Android Studio Emulator:** Drag-and-drop `Aura-release.apk` directly onto any running Android Virtual Device (AVD).
-  - **ADB Command Line:** Run `adb install Aura-release.apk` from PowerShell / terminal.
-  - **Windows Subsystem for Android (WSA):** Sideload with `adb connect 127.0.0.1:58526 && adb install Aura-release.apk`.
+  - **Android Studio Emulator:** Drag-and-drop `VINOR-release.apk` directly onto any running Android Virtual Device (AVD).
+  - **ADB Command Line:** Run `adb install VINOR-release.apk` from PowerShell / terminal.
+  - **Windows Subsystem for Android (WSA):** Sideload with `adb connect 127.0.0.1:58526 && adb install VINOR-release.apk`.
 
 ---
 
 ## 🌟 Overview
 
-**AURA** is a modern music player crafted around **Atmospheric Glassmorphism** and **Cosmic Minimalism**. It breaks free from generic list-based audio players by turning music playback into an immersive, tactile art form.
+**VINOR** is a modern music player crafted around **Atmospheric Glassmorphism** and **Cosmic Minimalism**. It breaks free from generic list-based audio players by turning music playback into an immersive, tactile art form.
 
 Surfaces react dynamically to song album art, casting soft spectral auroras across translucent frosted glass panels, while a studio-grade DSP audio pipeline ensures bit-perfect playback and deep soundstage customization.
 
-AURA includes both:
+VINOR includes both:
 1. **Native Android Application:** Built with 100% Kotlin, Jetpack Compose, Material 3, AndroidX Media3 (ExoPlayer), Room Database, and real-time DSP audio processing.
 2. **Interactive Web Prototype & Studio:** Complete Web Audio API simulation with synced lyrics and mobile shell simulation built with Tailwind CSS.
 
@@ -77,7 +77,7 @@ AURA includes both:
   - 💎 **Hi-Res FLAC (24-bit / 96kHz):** Studio master dynamic fidelity.
   - 🚀 **MP3 (320 kbps CBR & 192 kbps):** Compact, high-bitrate universal playback.
 - **High-Speed Downloader Engine:** Multi-task concurrent downloading with real-time speed readouts, download progress, and pause/resume support.
-- **Automated Metadata & Artwork Tagging:** Writes high-resolution album artwork, ID3 tags (artist, album, year, track number, ISRC), and synchronizes downloaded songs directly into AURA's local library and MediaStore.
+- **Automated Metadata & Artwork Tagging:** Writes high-resolution album artwork, ID3 tags (artist, album, year, track number, ISRC), and synchronizes downloaded songs directly into VINOR's local library and MediaStore.
 - **Live Synced Lyrics Retrieval:** Fetches and caches synchronized LRC lyrics during download.
 
 ### 🎛️ Studio-Grade DSP Audio Engine
@@ -126,7 +126,7 @@ Four responsive widget configurations rendered with Material You dynamic styling
 
 ## 🏗️ Architecture & Tech Stack
 
-AURA adheres to **Clean Architecture** and **Unidirectional Data Flow (UDF)** patterns:
+VINOR adheres to **Clean Architecture** and **Unidirectional Data Flow (UDF)** patterns:
 
 ```
 android/app/src/main/java/com/example/aura/
@@ -185,7 +185,7 @@ Derived from Google Stitch prototype specifications (**Cosmic Minimalism & Atmos
 | **Secondary Accent**| `#AAC7FF` / `#0068D0` | Radiant Cyan & Sonic Blue |
 | **Typography** | `Plus Jakarta Sans` | Modern geometric sans-serif typography |
 
-*See [DESIGN_SYSTEM.md](file:///d:/Aura/DESIGN_SYSTEM.md) for full design specifications, typography scale, and elevation tokens.*
+*See [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) for full design specifications, typography scale, and elevation tokens.*
 
 ---
 
@@ -200,8 +200,8 @@ Derived from Google Stitch prototype specifications (**Cosmic Minimalism & Atmos
 
 1. **Clone the repository:**
    ```bash
-   git clone https://github.com/Pranavpawar-coder/Aura-.git
-   cd Aura-
+   git clone https://github.com/Pranavpawar-coder/VINOR.git
+   cd VINOR
    ```
 
 2. **Open in Android Studio:**
@@ -222,7 +222,7 @@ Derived from Google Stitch prototype specifications (**Cosmic Minimalism & Atmos
 
 ## 🌐 Web Prototype & Studio
 
-In addition to the native Android app, AURA includes a browser-based prototype created with Tailwind CSS and Web Audio API:
+In addition to the native Android app, VINOR includes a browser-based prototype created with Tailwind CSS and Web Audio API:
 
 - **Launch Interactive Web App:** Open `index.html` in any modern web browser or serve it with a local static server:
   ```bash
